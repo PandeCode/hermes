@@ -863,6 +863,7 @@ package.preload["fnl.theme"] = package.preload["fnl.theme"] or function(...)
     IsTransparent = false
     vim.cmd(("hi LineNr guifg=" .. base16.base0E))
     vim.cmd(("hi LspInlayHint guifg=" .. base16.base04))
+    vim.cmd(("hi Comment guifg=" .. base16.base04))
     for group, color in pairs(base16) do
       local fg_color
       if is_dark(color) then

@@ -37,6 +37,8 @@
   (set IsTransparent false)
   (vim.cmd (.. "hi LineNr guifg=" base16.base0E))
   (vim.cmd (.. "hi LspInlayHint guifg=" base16.base04))
+  ;; base03 is too dim to read on its own, so comments take base04
+  (vim.cmd (.. "hi Comment guifg=" base16.base04))
   (each [group color (pairs base16)]
     (let [fg_color (if (is_dark color) "#ffffff" "#000000")]
       (vim.cmd (string.format "highlight GP_%s guifg=%s guibg=%s gui=NONE"
