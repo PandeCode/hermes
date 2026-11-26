@@ -44,6 +44,15 @@
         (source.with {:condition #(= 1 (vim.fn.executable command))})
         source)))
 
+;; temp file sources (fish, deadnix, just, ...) write .null-ls_* next to the
+;; buffer, so a new file in a folder that isn't there yet fails with "failed to
+;; create temp file" on every change. they wait until the first save makes it
+(fn when-folder-exists [source]
+  (if source._opts.to_temp_file
+      (source.with {:runtime_condition #(= 2
+                                           (vim.fn.filewritable (vim.fs.dirname $.bufname)))})
+      source))
+
 (local sources [; Formatting
                 null_ls.builtins.formatting.fnlfmt
                 null_ls.builtins.formatting.stylua
@@ -75,7 +84,7 @@
                 null_ls.builtins.code_actions.statix])
 
 (null_ls.setup {:sources (icollect [_ source (ipairs sources)]
-                           (when-installed source))})
+                           (-> source when-installed when-folder-exists))})
 
 (null_ls.register no_problems)
 
