@@ -128,16 +128,17 @@
       (shl :Comment (.. " " (. (vim.fn.wordcount) :words) :w))
       ""))
 
-;; set by ftplugin/typst.fnl while <leader>mr runs typst watch, zathura is
-;; dim until it opens
-(fn typst []
-  (let [errors vim.b.typst_errors]
-    (if vim.b.typst_watch
+;; set by fnl/pdf.fnl while <leader>mr builds a pdf, zathura is dim until it
+;; opens
+(fn pdf []
+  (let [errors vim.b.pdf_errors
+        tool vim.b.pdf_tool]
+    (if vim.b.pdf_build
         (.. (if (> errors 0)
-                (shl :DiagnosticError (.. "typst " errors))
-                (shl :DiagnosticOk :typst)) " "
-            (shl (if vim.b.typst_viewer :DiagnosticOk :Comment) :zathura)
-            (if vim.b.typst_mode (shl :DiagnosticInfo " auto") ""))
+                (shl :DiagnosticError (.. tool " " errors))
+                (shl :DiagnosticOk tool)) " "
+            (shl (if vim.b.pdf_viewer :DiagnosticOk :Comment) :zathura)
+            (if vim.b.pdf_auto (shl :DiagnosticInfo " auto") ""))
         "")))
 
 (fn nix-shell []
@@ -171,7 +172,7 @@
       "%="
       (searchcount)
       " "
-      (typst)
+      (pdf)
       " "
       (fun)
       " "

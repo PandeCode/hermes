@@ -79,6 +79,11 @@ let
     wavedrom-rs
   ];
 
+  # what <leader>mr builds a pdf from markdown with, typst comes from above
+  pdfTools = with pkgs; [
+    pandoc
+  ];
+
   rustEnv = [
     "--set"
     "RUST_SRC_PATH"
@@ -127,11 +132,11 @@ let
         "PATH"
         ":"
         (lib.strings.makeBinPath pkgs.toolsets.profiles.${profile})
-        # what K renders diagrams with, last so a project's own typst wins
+        # last so a project's own typst or pandoc wins
         "--suffix"
         "PATH"
         ":"
-        (lib.strings.makeBinPath diagramTools)
+        (lib.strings.makeBinPath (diagramTools ++ pdfTools))
       ]
       ++ profileEnv.${profile} or [ ];
 

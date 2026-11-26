@@ -27,6 +27,7 @@
 (include :fnl.lsp)
 (include :fnl.dap)
 (include :fnl.mcu)
+(include :fnl.pdf)
 
 ; (vim.keymap.del :i :<c-k>)
 ;

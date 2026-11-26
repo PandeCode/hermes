@@ -1,0 +1,4 @@
+# defaults for ftplugin/markdown.fnl's pandoc runs, front matter wins over
+# these. typst 0.15 rejects the empty font list pandoc's typst template falls
+# back to, so this names typst's own default
+mainfont: Libertinus Serif
