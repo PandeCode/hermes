@@ -208,6 +208,13 @@
                                   :highlight_global_var_declarations true
                                   :build_on_save_args [:-fincremental :-j4]}}})
 
+;; the server from nixbuilds carries its own racket packages. scribble docs
+;; are racket too, and K stays the hover instead of neovim's racket ftplugin
+;; opening raco docs in a browser
+(vim.lsp.config :racket_langserver {:cmd [:racket-langserver]})
+(vim.filetype.add {:extension {:scrbl :racket}})
+(set vim.g.no_racket_maps true)
+
 ;; zls and rust-analyzer mark strings at a higher priority than treesitter,
 ;; which hides the language injected into a string tagged `// c`. treesitter
 ;; colors strings already, so theirs go
