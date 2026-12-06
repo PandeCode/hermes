@@ -411,6 +411,250 @@
   (tset vim.g flag (not (. vim.g flag)))
   (vim.notify (.. label " on save: " (if (. vim.g flag) :on :off))))
 
+;; format and jsonStringify for the struct, union or enum the cursor is in
+; const Token = union(enum) {
+;     LP: void,
+;     NU: f32,
+; };
+;
+; // generate
+;
+; const Token = union(enum) {
+;     LP: void,
+;     NU: f32,
+;
+;     pub fn format(self: @This(), w: *std.Io.Writer) std.Io.Writer.Error!void {
+;         switch (self) {
+;             .LP => try w.writeAll("LP"),
+;             .NU => |v| try w.print("NU({d})", .{v}),
+;         }
+;     }
+; };
+;
+; running it again rewrites the method from the fields as they are now
+(local containers {:struct_declaration :struct
+                   :union_declaration :union
+                   :enum_declaration :enum})
+
+(fn container_at [node]
+  (if (not node) nil
+      (. containers (node:type)) node
+      (= (node:type) :variable_declaration) (let [value (node:named_child 1)]
+                                              (if (and value
+                                                       (. containers
+                                                          (value:type)))
+                                                  value
+                                                  (container_at (node:parent))))
+      (container_at (node:parent))))
+
+;; `const Name = struct {..}` gives Name, a struct returned from a function
+;; has none
+(fn container_name [node]
+  (let [parent (node:parent)]
+    (when (= (parent:type) :variable_declaration)
+      (text_of (parent:named_child 0)))))
+
+(fn container_fields [node]
+  (icollect [child (node:iter_children)]
+    (let [name (field child :name)
+          type (field child :type)]
+      ;; `_` makes an enum non-exhaustive, it is no field. `struct {}` parses
+      ;; as one field with a missing name
+      (when (and (= (child:type) :container_field) (not (child:has_error))
+                 (not= (text_of name) "_"))
+        {:name (text_of name) :type (and type (text_of type))}))))
+
+(fn container_method [node name]
+  (accumulate [found nil child (node:iter_children)]
+    (or found (when (and (= (child:type) :function_declaration)
+                         (= (text_of (field child :name)) name))
+                child))))
+
+;; a type in this file that already has a format method takes {f}, zig
+;; refuses {} on it
+(fn formats? [type self_name]
+  (or (= type self_name)
+      (let [tree (. (: (vim.treesitter.get_parser 0 :zig) :parse) 1)
+            query (vim.treesitter.query.parse :zig
+                                              "(variable_declaration (identifier) @name)")]
+        (accumulate [found false _ decl (query:iter_captures (tree:root) 0)]
+          (or found
+              (and (= (text_of decl) type)
+                   (let [value (: (decl:parent) :named_child 1)]
+                     (and value (. containers (value:type))
+                          (container_method value :format) true))))))))
+
+;; the placeholder for a field of `type`, without the braces
+(fn spec [type self_name]
+  (let [bare (type:gsub "^%*const%s+" "")
+        bare (bare:gsub "^%*" "")]
+    (if (type:match "^%?")
+        (let [inner (spec (type:sub 2) self_name)]
+          (if (= inner :any) :any (.. "?" inner)))
+        (or (type:match "^%[.-%]%s*const%s+u8$") (type:match "^%[.-%]u8$"))
+        :s
+        (or (type:match "^[iuf]%d+$") (type:match "^[iu]size$")
+            (type:match "^comptime_") (type:match "^c_"))
+        :d
+        (formats? bare self_name)
+        :f
+        :any)))
+
+(fn nonexhaustive? [node]
+  (accumulate [found false child (node:iter_children)]
+    (or found (and (= (child:type) :container_field)
+                   (= (text_of (field child :name)) "_")))))
+
+(fn format_body [kind node name fields]
+  (case kind
+    :enum (if (nonexhaustive? node)
+              ["if (std.enums.tagName(@This(), self)) |tag| {"
+               "    try w.writeAll(tag);"
+               "} else {"
+               "    try w.print(\"{d}\", .{@backingInt(self)});"
+               "}"]
+              ["try w.writeAll(@tagName(self));"])
+    :union (let [lines ["switch (self) {"]]
+             (each [_ f (ipairs fields)]
+               (table.insert lines
+                             (if (or (not f.type) (= f.type :void))
+                                 (.. "    ." f.name " => try w.writeAll(\""
+                                     f.name "\"),")
+                                 (.. "    ." f.name " => |v| try w.print(\""
+                                     f.name "({" (spec f.type name)
+                                     "})\", .{v}),"))))
+             (table.insert lines "}")
+             lines)
+    :struct (let [shown (icollect [_ f (ipairs fields)]
+                          (when (not= f.type :void) f))
+                  parts (icollect [_ f (ipairs shown)]
+                          (.. "." f.name " = {" (spec f.type name) "}"))
+                  text (.. (or name "") "{{ " (table.concat parts ", ") " }}")
+                  args (icollect [_ f (ipairs shown)] (.. :self. f.name))]
+              (if (= 0 (length shown))
+                  [(.. "try w.writeAll(\"" (or name "") "{}\");")]
+                  ;; zig fmt keeps a trailing comma list one per line
+                  (> (length args) 3)
+                  (let [lines [(.. "try w.print(\"" text "\", .{")]]
+                    (each [_ a (ipairs args)]
+                      (table.insert lines (.. "    " a ",")))
+                    (table.insert lines "});")
+                    lines)
+                  [(.. "try w.print(\"" text "\", .{ " (table.concat args ", ")
+                       " });")]))))
+
+;; void tags are their name, the rest {"tag": payload}, structs an object of
+;; their fields
+(fn json_body [kind node _ fields]
+  (case kind
+    :enum (if (nonexhaustive? node)
+              ["if (std.enums.tagName(@This(), self)) |tag| {"
+               "    try jws.write(tag);"
+               "} else {"
+               "    try jws.write(@backingInt(self));"
+               "}"]
+              ["try jws.write(@tagName(self));"])
+    :union (let [lines ["switch (self) {"]]
+             (each [_ f (ipairs fields)]
+               (if (or (not f.type) (= f.type :void))
+                   (table.insert lines
+                                 (.. "    ." f.name " => try jws.write(\""
+                                     f.name "\"),"))
+                   (each [_ line (ipairs [(.. "    ." f.name " => |v| {")
+                                          "        try jws.beginObject();"
+                                          (.. "        try jws.objectField(\""
+                                              f.name "\");")
+                                          "        try jws.write(v);"
+                                          "        try jws.endObject();"
+                                          "    },"])]
+                     (table.insert lines line))))
+             (table.insert lines "}")
+             lines)
+    :struct (let [lines ["try jws.beginObject();"]]
+              (each [_ f (ipairs fields)]
+                (when (not= f.type :void)
+                  (table.insert lines
+                                (.. "try jws.objectField(\"" f.name "\");"))
+                  (table.insert lines (.. "try jws.write(self." f.name ");"))))
+              (table.insert lines "try jws.endObject();")
+              lines)))
+
+;; a struct with no fields never reads self, and zig wants unused params gone
+(fn method_lines [signature body uses_self indent]
+  (let [lines [(.. indent "pub fn "
+                   (if uses_self signature (signature:gsub "self: " "_: " 1))
+                   " {")]]
+    (each [_ line (ipairs body)]
+      (table.insert lines (.. indent "    " line)))
+    (table.insert lines (.. indent "}"))
+    lines))
+
+;; after the last field or decl, so comments at the end stay above it. a
+;; field without a trailing comma gets one
+(fn insert_method [node lines]
+  (let [children (icollect [child (node:iter_children)]
+                   (when (not (child:has_error)) child))
+        close (. children (length children))
+        last (. children (- (length children) 1))
+        code (icollect [_ c (ipairs children)]
+               (when (not= (c:type) :comment) c))
+        last_code (. code (- (length code) 1))
+        (er ec) (last:end_)
+        (cr cc) (close:start)
+        indent (line_indent (node:start))
+        text (.. (if (= (last:type) "{") "\n" "\n\n") (table.concat lines "\n")
+                 "\n" indent)]
+    ;; only space is between them, replacing it puts } on a line of its own
+    (vim.api.nvim_buf_set_text 0 er ec cr cc (vim.split text "\n"))
+    (when (= (last_code:type) :container_field)
+      (let [(fr fc) (last_code:end_)]
+        (insert_text fr fc ",")))))
+
+(local methods {:format {:signature "format(self: @This(), w: *std.Io.Writer) std.Io.Writer.Error!void"
+                         :body format_body}
+                :jsonStringify {:signature "jsonStringify(self: @This(), jws: anytype) !void"
+                                :body json_body}})
+
+;; union(enum) and union(Tag) have a tag, the ( comes before the {
+(fn untagged? [kind node]
+  (and (= kind :union) (not (: (text_of node) :match "^[^{]*%("))))
+
+;; struct { u8, bool } has types and no names
+(fn tuple? [kind fields]
+  (and (= kind :struct) (accumulate [any false _ f (ipairs fields)]
+                          (or any (not f.type)))))
+
+(fn generates? [node]
+  (let [kind (. containers (node:type))]
+    (not (or (untagged? kind node) (tuple? kind (container_fields node))))))
+
+(fn zig_gen_method [method]
+  (let [node (container_at (current_node))
+        kind (and node (. containers (node:type)))
+        fields (and node (container_fields node))
+        uses_self (or (not= kind :struct)
+                      (accumulate [any false _ f (ipairs (or fields []))]
+                        (or any (not= f.type :void))))]
+    (if (not node) (vim.notify "not in a struct, union or enum"
+                               vim.log.levels.WARN)
+        (untagged? kind node)
+        (vim.notify "untagged union, nothing to switch on" vim.log.levels.WARN)
+        (tuple? kind fields)
+        (vim.notify "tuple struct, its fields have no names"
+                    vim.log.levels.WARN)
+        (let [{: signature : body} (. methods method)
+              existing (container_method node method)
+              indent (.. (line_indent (node:start)) "    ")
+              lines (method_lines signature
+                                  (body kind node (container_name node) fields)
+                                  uses_self indent)]
+          (if existing
+              (let [(sr sc er ec) (existing:range)]
+                ;; the first line keeps the indent already in front of the node
+                (tset lines 1 (: (. lines 1) :sub (+ (length indent) 1)))
+                (vim.api.nvim_buf_set_text 0 sr sc er ec lines))
+              (insert_method node lines))))))
+
 (local null_ls (require :null-ls))
 
 ;; the function actions only show up with the cursor in a function, and
@@ -448,20 +692,28 @@
                      :action #(zig_toggle_param name type)}))
     actions))
 
+(fn method_actions [container]
+  (icollect [_ [method label] (ipairs [[:format :Format]
+                                       [:jsonStringify :JsonStringify]])]
+    {:title (.. (if (container_method container method) :Update_ :Make_) label)
+     :action #(zig_gen_method method)}))
+
 (fn zig_actions [params]
   (let [node (node_at params)
         fn_node (fn_at node)
+        container (container_at node)
         toggles [{:title (.. :Toggle_FixAll
                              (if vim.g.zig_fix_all ": On" ": Off"))
                   :action #(zig_toggle :zig_fix_all "fix all")}
                  {:title (.. :Toggle_OrganiseImports
                              (if vim.g.zig_organise_imports ": On" ": Off"))
                   :action #(zig_toggle :zig_organise_imports "organise imports")}]]
-    (if (and fn_node (field fn_node :body))
-        (doto (fn_actions fn_node node)
-          (table.insert (. toggles 1))
-          (table.insert (. toggles 2)))
-        toggles)))
+    (let [actions (if (and fn_node (field fn_node :body))
+                      (fn_actions fn_node node)
+                      [])]
+      (when (and container (generates? container))
+        (vim.list_extend actions (method_actions container)))
+      (vim.list_extend actions toggles))))
 
 ;; this file runs for every zig buffer, the source is global
 (when (not (null_ls.is_registered :zig-actions_no_show))
