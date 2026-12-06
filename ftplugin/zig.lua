@@ -603,6 +603,40 @@ local function container_name(node)
     return nil
   end
 end
+local function decl_value(type)
+  local name = (type:match("([%w_]+)$") or type)
+  local tree = vim.treesitter.get_parser(0, "zig"):parse()[1]
+  local query = vim.treesitter.query.parse("zig", "(variable_declaration (identifier) @name)")
+  local found = nil
+  for _, decl in query:iter_captures(tree:root(), 0) do
+    local or_76_ = found
+    if not or_76_ then
+      if (text_of(decl) == name) then
+        or_76_ = decl:parent():named_child(1)
+      else
+        or_76_ = nil
+      end
+    end
+    found = or_76_
+  end
+  return found
+end
+local function resolve(type)
+  local function alias(name)
+    local value = (name:match("[%w_]+$"):match("^%u") and decl_value(name))
+    if (value and ((value:type() == "identifier") or (value:type() == "field_expression") or (value:type() == "call_expression"))) then
+      return text_of(value)
+    else
+      return nil
+    end
+  end
+  local out = type
+  for _ = 1, 4 do
+    if out:find("fn%s*%(") then break end
+    out = out:gsub("[%a_][%w_%.]*", alias)
+  end
+  return out
+end
 local function container_fields(node)
   local tbl_26_ = {}
   local i_27_ = 0
@@ -612,7 +646,7 @@ local function container_fields(node)
       local name = field(child, "name")
       local type = field(child, "type")
       if ((child:type() == "container_field") and not child:has_error() and (text_of(name) ~= "_")) then
-        val_28_ = {name = text_of(name), type = (type and text_of(type))}
+        val_28_ = {name = text_of(name), type = (type and resolve(text_of(type)))}
       else
         val_28_ = nil
       end
@@ -628,51 +662,37 @@ end
 local function container_method(node, name)
   local found = nil
   for child in node:iter_children() do
-    local or_78_ = found
-    if not or_78_ then
+    local or_81_ = found
+    if not or_81_ then
       if ((child:type() == "function_declaration") and (text_of(field(child, "name")) == name)) then
-        or_78_ = child
+        or_81_ = child
       else
-        or_78_ = nil
+        or_81_ = nil
       end
     end
-    found = or_78_
-  end
-  return found
-end
-local function decl_value(type)
-  local name = (type:match("([%w_]+)$") or type)
-  local tree = vim.treesitter.get_parser(0, "zig"):parse()[1]
-  local query = vim.treesitter.query.parse("zig", "(variable_declaration (identifier) @name)")
-  local found = nil
-  for _, decl in query:iter_captures(tree:root(), 0) do
-    local or_80_ = found
-    if not or_80_ then
-      if (text_of(decl) == name) then
-        or_80_ = decl:parent():named_child(1)
-      else
-        or_80_ = nil
-      end
-    end
-    found = or_80_
+    found = or_81_
   end
   return found
 end
 local function formats_3f(type, self_name)
-  local or_82_ = (type == self_name)
-  if not or_82_ then
+  local or_83_ = (type == self_name)
+  if not or_83_ then
     local value = decl_value(type)
-    or_82_ = (value and containers[value:type()] and container_method(value, "format") and true)
+    or_83_ = (value and containers[value:type()] and container_method(value, "format") and true)
   end
-  return or_82_
+  return or_83_
+end
+local function enum_3f(type)
+  local value = decl_value(type)
+  return (value and (value:type() == "enum_declaration"))
 end
 local function error_set_3f(type)
-  local or_84_ = (type == "anyerror") or vim.startswith(type, "error{")
-  if not or_84_ then
+  local or_85_ = (type == "anyerror") or vim.startswith(type, "error{")
+  if not or_85_ then
     local value = decl_value(type)
-    or_84_ = (value and (value:type() == "error_set_declaration"))
+    or_85_ = (value and (value:type() == "error_set_declaration"))
   end
-  return or_84_
+  return or_85_
 end
 local function spec(type, self_name)
   if type:match("^%?") then
@@ -690,6 +710,8 @@ local function spec(type, self_name)
     return "t"
   elseif formats_3f(type, self_name) then
     return "f"
+  elseif enum_3f(type) then
+    return "t"
   else
     return "any"
   end
@@ -772,33 +794,33 @@ end
 local function format_value(expr, type, self_name)
   local expr0, type0 = deref(expr, type)
   local inner = optional_collection(type0)
-  local case_93_ = collection(type0)
-  if ((_G.type(case_93_) == "table") and (case_93_.kind == "map") and (nil ~= case_93_.key) and (nil ~= case_93_.value)) then
-    local key = case_93_.key
-    local value = case_93_.value
+  local case_94_ = collection(type0)
+  if ((_G.type(case_94_) == "table") and (case_94_.kind == "map") and (nil ~= case_94_.key) and (nil ~= case_94_.value)) then
+    local key = case_94_.key
+    local value = case_94_.value
     local k, ktype = deref("e.key_ptr.*", key)
     local v, vtype = deref("e.value_ptr.*", value)
     return {"try w.writeAll(\"{ \");", "{", ("    var it = " .. expr0 .. ".iterator();"), "    var i: usize = 0;", "    while (it.next()) |e| : (i += 1) {", "        if (i != 0) try w.writeAll(\", \");", ("        try w.print(\"{" .. spec(ktype, self_name) .. "}: {" .. spec(vtype, self_name) .. "}\", .{ " .. k .. ", " .. v .. " });"), "    }", "}", "try w.writeAll(\" }\");"}
-  elseif ((_G.type(case_93_) == "table") and (case_93_.kind == "list") and (case_93_.elem == "u8")) then
+  elseif ((_G.type(case_94_) == "table") and (case_94_.kind == "list") and (case_94_.elem == "u8")) then
     return {("try w.print(\"{s}\", .{" .. expr0 .. ".items});")}
-  elseif ((_G.type(case_93_) == "table") and (nil ~= case_93_.kind) and (nil ~= case_93_.elem)) then
-    local kind = case_93_.kind
-    local elem = case_93_.elem
+  elseif ((_G.type(case_94_) == "table") and (nil ~= case_94_.kind) and (nil ~= case_94_.elem)) then
+    local kind = case_94_.kind
+    local elem = case_94_.elem
     local item, itype = deref("item", elem)
-    local _94_
+    local _95_
     if (kind == "list") then
-      _94_ = ".items"
+      _95_ = ".items"
     else
-      _94_ = ""
+      _95_ = ""
     end
-    return {"try w.writeAll(\"[\");", ("for (" .. expr0 .. _94_ .. ", 0..) |item, i| {"), "    if (i != 0) try w.writeAll(\", \");", ("    try w.print(\"{" .. spec(itype, self_name) .. "}\", .{" .. item .. "});"), "}", "try w.writeAll(\"]\");"}
+    return {"try w.writeAll(\"[\");", ("for (" .. expr0 .. _95_ .. ", 0..) |item, i| {"), "    if (i != 0) try w.writeAll(\", \");", ("    try w.print(\"{" .. spec(itype, self_name) .. "}\", .{" .. item .. "});"), "}", "try w.writeAll(\"]\");"}
   else
-    local _ = case_93_
+    local _ = case_94_
     if inner then
-      local function _96_(_241, _242)
+      local function _97_(_241, _242)
         return format_value(_241, _242, self_name)
       end
-      return unwrap(expr0, inner, _96_, "try w.writeAll(\"null\");")
+      return unwrap(expr0, inner, _97_, "try w.writeAll(\"null\");")
     else
       return {("try w.print(\"{" .. spec(type0, self_name) .. "}\", .{" .. expr0 .. "});")}
     end
@@ -807,18 +829,18 @@ end
 local function json_value(expr, type)
   local expr0, type0 = deref(expr, type)
   local inner = optional_collection(type0)
-  local case_99_ = collection(type0)
-  if ((_G.type(case_99_) == "table") and (case_99_.kind == "map") and (nil ~= case_99_.key)) then
-    local key = case_99_.key
+  local case_100_ = collection(type0)
+  if ((_G.type(case_100_) == "table") and (case_100_.kind == "map") and (nil ~= case_100_.key)) then
+    local key = case_100_.key
     if (spec(key) == "s") then
       return {"{", "    try jws.beginObject();", ("    var it = " .. expr0 .. ".iterator();"), "    while (it.next()) |e| {", "        try jws.objectField(e.key_ptr.*);", "        try jws.write(e.value_ptr.*);", "    }", "    try jws.endObject();", "}"}
     else
       return {"{", "    try jws.beginArray();", ("    var it = " .. expr0 .. ".iterator();"), "    while (it.next()) |e| {", "        try jws.beginArray();", "        try jws.write(e.key_ptr.*);", "        try jws.write(e.value_ptr.*);", "        try jws.endArray();", "    }", "    try jws.endArray();", "}"}
     end
-  elseif ((_G.type(case_99_) == "table") and (case_99_.kind == "list")) then
+  elseif ((_G.type(case_100_) == "table") and (case_100_.kind == "list")) then
     return {("try jws.write(" .. expr0 .. ".items);")}
   else
-    local _ = case_99_
+    local _ = case_100_
     if inner then
       return unwrap(expr0, inner, json_value, "try jws.write(null);")
     else
@@ -829,15 +851,15 @@ end
 local function wrap_value(before, lines, after)
   local out = vim.list_slice(lines)
   local write
-  local function _103_(_241)
+  local function _104_(_241)
     return ("try w.writeAll(\"" .. _241 .. "\");")
   end
-  write = _103_
+  write = _104_
   local written
-  local function _104_(_241)
+  local function _105_(_241)
     return _241:match("^try w%.writeAll%(\"(.*)\"%);$")
   end
-  written = _104_
+  written = _105_
   local first = written(out[1])
   local last = written(out[#out])
   if first then
@@ -866,8 +888,46 @@ local function nonexhaustive_3f(node)
   end
   return found
 end
-local function void_3f(f)
-  return (not f.type or (f.type == "void"))
+local function hidden_3f(type)
+  return ((type == "std.mem.Allocator") or (type == "std.Io") or (type == "std.Random") or type:find("fn%s*%("))
+end
+local function no_value_3f(f)
+  return (not f.type or (f.type == "void") or hidden_3f(f.type))
+end
+local function merge_writes(lines)
+  local out = {}
+  local escape
+  local function _109_(_241)
+    return (_241:gsub("{", "{{"):gsub("}", "}}"))
+  end
+  escape = _109_
+  for _, line in ipairs(lines) do
+    local prev = out[#out]
+    local pi, pw
+    if prev then
+      pi, pw = prev:match("^(%s*)try w%.writeAll%(\"(.*)\"%);$")
+    else
+      pi, pw = nil
+    end
+    local li, lw = line:match("^(%s*)try w%.writeAll%(\"(.*)\"%);$")
+    local pp, pf, pa
+    if prev then
+      pp, pf, pa = prev:match("^(%s*)try w%.print%(\"(.*)\", (%.{.*})%);$")
+    else
+      pp, pf, pa = nil
+    end
+    local lp, lf, la = line:match("^(%s*)try w%.print%(\"(.*)\", (%.{.*})%);$")
+    if (pw and lw and (pi == li)) then
+      out[#out] = (li .. "try w.writeAll(\"" .. pw .. lw .. "\");")
+    elseif (pw and lf and (pi == lp)) then
+      out[#out] = (lp .. "try w.print(\"" .. escape(pw) .. lf .. "\", " .. la .. ");")
+    elseif (pf and lw and (pp == li)) then
+      out[#out] = (li .. "try w.print(\"" .. pf .. escape(lw) .. "\", " .. pa .. ");")
+    else
+      table.insert(out, line)
+    end
+  end
+  return out
 end
 local function format_struct(name, fields)
   local shown
@@ -876,7 +936,7 @@ local function format_struct(name, fields)
     local i_27_ = 0
     for _, f in ipairs(fields) do
       local val_28_
-      if not void_3f(f) then
+      if not no_value_3f(f) then
         val_28_ = f
       else
         val_28_ = nil
@@ -929,8 +989,8 @@ local function format_struct(name, fields)
   do
     local tbl_26_ = {}
     local i_27_ = 0
-    for _, _112_ in ipairs(exprs) do
-      local expr = _112_[1]
+    for _, _117_ in ipairs(exprs) do
+      local expr = _117_[1]
       local val_28_ = expr
       if (nil ~= val_28_) then
         i_27_ = (i_27_ + 1)
@@ -947,13 +1007,13 @@ local function format_struct(name, fields)
     local lines = {("try w.writeAll(\"" .. (name or "") .. "{ \");")}
     for i, f in ipairs(shown) do
       local label
-      local _114_
+      local _119_
       if (i == 1) then
-        _114_ = ""
+        _119_ = ""
       else
-        _114_ = ", "
+        _119_ = ", "
       end
-      label = (_114_ .. "." .. f.name .. " = ")
+      label = (_119_ .. "." .. f.name .. " = ")
       if complex_3f(f.type) then
         vim.list_extend(lines, wrap_value(label, format_value(("self." .. f.name), f.type, name), ""))
       else
@@ -976,7 +1036,7 @@ end
 local function format_union(name, fields)
   local lines = {"switch (self) {"}
   for _, f in ipairs(fields) do
-    if void_3f(f) then
+    if no_value_3f(f) then
       table.insert(lines, ("    ." .. f.name .. " => try w.writeAll(\"" .. f.name .. "\"),"))
     elseif complex_3f(f.type) then
       table.insert(lines, ("    ." .. f.name .. " => |v| {"))
@@ -998,9 +1058,9 @@ local function format_body(kind, node, name, fields)
       return {"try w.writeAll(@tagName(self));"}
     end
   elseif (kind == "union") then
-    return format_union(name, fields)
+    return merge_writes(format_union(name, fields))
   elseif (kind == "struct") then
-    return format_struct(name, fields)
+    return merge_writes(format_struct(name, fields))
   else
     return nil
   end
@@ -1015,7 +1075,7 @@ local function json_body(kind, node, _, fields)
   elseif (kind == "union") then
     local lines = {"switch (self) {"}
     for _0, f in ipairs(fields) do
-      if void_3f(f) then
+      if no_value_3f(f) then
         table.insert(lines, ("    ." .. f.name .. " => try jws.write(\"" .. f.name .. "\"),"))
       else
         table.insert(lines, ("    ." .. f.name .. " => |v| {"))
@@ -1031,7 +1091,7 @@ local function json_body(kind, node, _, fields)
   elseif (kind == "struct") then
     local lines = {"try jws.beginObject();"}
     for _0, f in ipairs(fields) do
-      if not void_3f(f) then
+      if not no_value_3f(f) then
         table.insert(lines, ("try jws.objectField(\"" .. f.name .. "\");"))
         vim.list_extend(lines, json_value(("self." .. f.name), f.type))
       else
@@ -1045,13 +1105,13 @@ local function json_body(kind, node, _, fields)
 end
 local function method_lines(signature, body, uses_self, indent)
   local lines
-  local _125_
+  local _130_
   if uses_self then
-    _125_ = signature
+    _130_ = signature
   else
-    _125_ = signature:gsub("self: ", "_: ", 1)
+    _130_ = signature:gsub("self: ", "_: ", 1)
   end
-  lines = {(indent .. "pub fn " .. _125_ .. " {")}
+  lines = {(indent .. "pub fn " .. _130_ .. " {")}
   for _, line in ipairs(body) do
     table.insert(lines, (indent .. "    " .. line))
   end
@@ -1104,13 +1164,13 @@ local function insert_method(node, lines)
   local cr, cc = close:start()
   local indent = line_indent(node:start())
   local text
-  local _131_
+  local _136_
   if (last:type() == "{") then
-    _131_ = "\n"
+    _136_ = "\n"
   else
-    _131_ = "\n\n"
+    _136_ = "\n\n"
   end
-  text = (_131_ .. table.concat(lines, "\n") .. "\n" .. indent)
+  text = (_136_ .. table.concat(lines, "\n") .. "\n" .. indent)
   vim.api.nvim_buf_set_text(0, er, ec, cr, cc, vim.split(text, "\n"))
   if (last_code:type() == "container_field") then
     local fr, fc = last_code:end_()
@@ -1124,54 +1184,58 @@ local function untagged_3f(kind, node)
   return ((kind == "union") and not text_of(node):match("^[^{]*%("))
 end
 local function tuple_3f(kind, fields)
-  local and_134_ = (kind == "struct")
-  if and_134_ then
+  local and_139_ = (kind == "struct")
+  if and_139_ then
     local any = false
     for _, f in ipairs(fields) do
       any = (any or not f.type)
     end
-    and_134_ = any
+    and_139_ = any
   end
-  return and_134_
+  return and_139_
 end
 local function generates_3f(node)
   local kind = containers[node:type()]
   return not (untagged_3f(kind, node) or tuple_3f(kind, container_fields(node)))
 end
+local function gen_method(node, method)
+  local kind = containers[node:type()]
+  local fields = container_fields(node)
+  local uses_self
+  local or_140_ = (kind ~= "struct")
+  if not or_140_ then
+    local any = false
+    for _, f in ipairs(fields) do
+      any = (any or not no_value_3f(f))
+    end
+    or_140_ = any
+  end
+  uses_self = or_140_
+  local _let_141_ = methods[method]
+  local signature = _let_141_.signature
+  local body = _let_141_.body
+  local existing = container_method(node, method)
+  local indent = (line_indent(node:start()) .. "    ")
+  local lines = method_lines(signature, body(kind, node, container_name(node), fields), uses_self, indent)
+  if existing then
+    local sr, sc, er, ec = existing:range()
+    lines[1] = lines[1]:sub((#indent + 1))
+    return vim.api.nvim_buf_set_text(0, sr, sc, er, ec, lines)
+  else
+    return insert_method(node, lines)
+  end
+end
 local function zig_gen_method(method)
   local node = container_at(current_node())
   local kind = (node and containers[node:type()])
-  local fields = (node and container_fields(node))
-  local uses_self
-  local or_135_ = (kind ~= "struct")
-  if not or_135_ then
-    local any = false
-    for _, f in ipairs((fields or {})) do
-      any = (any or (f.type ~= "void"))
-    end
-    or_135_ = any
-  end
-  uses_self = or_135_
   if not node then
     return vim.notify("not in a struct, union or enum", vim.log.levels.WARN)
   elseif untagged_3f(kind, node) then
     return vim.notify("untagged union, nothing to switch on", vim.log.levels.WARN)
-  elseif tuple_3f(kind, fields) then
+  elseif tuple_3f(kind, container_fields(node)) then
     return vim.notify("tuple struct, its fields have no names", vim.log.levels.WARN)
   else
-    local _let_136_ = methods[method]
-    local signature = _let_136_.signature
-    local body = _let_136_.body
-    local existing = container_method(node, method)
-    local indent = (line_indent(node:start()) .. "    ")
-    local lines = method_lines(signature, body(kind, node, container_name(node), fields), uses_self, indent)
-    if existing then
-      local sr, sc, er, ec = existing:range()
-      lines[1] = lines[1]:sub((#indent + 1))
-      return vim.api.nvim_buf_set_text(0, sr, sc, er, ec, lines)
-    else
-      return insert_method(node, lines)
-    end
+    return gen_method(node, method)
   end
 end
 local null_ls = require("null-ls")
@@ -1203,49 +1267,49 @@ local function fn_actions(fn_node, node)
     actions = {{title = "Add_Errors", action = zig_gen_errs}}
   end
   if call then
-    local _142_
+    local _147_
     if tried_3f(call) then
-      _142_ = "Remove_Try"
+      _147_ = "Remove_Try"
     else
-      _142_ = "Add_Try"
+      _147_ = "Add_Try"
     end
-    table.insert(actions, {title = _142_, action = zig_toggle_try})
+    table.insert(actions, {title = _147_, action = zig_toggle_try})
   else
   end
-  for _, _145_ in ipairs(param_actions) do
-    local label = _145_[1]
-    local name = _145_[2]
-    local type = _145_[3]
-    local _146_
+  for _, _150_ in ipairs(param_actions) do
+    local label = _150_[1]
+    local name = _150_[2]
+    local type = _150_[3]
+    local _151_
     if param_index(params, name) then
-      _146_ = "Remove_"
+      _151_ = "Remove_"
     else
-      _146_ = "Add_"
+      _151_ = "Add_"
     end
-    local function _148_()
+    local function _153_()
       return zig_toggle_param(name, type)
     end
-    table.insert(actions, {title = (_146_ .. label), action = _148_})
+    table.insert(actions, {title = (_151_ .. label), action = _153_})
   end
   return actions
 end
 local function method_actions(container)
   local tbl_26_ = {}
   local i_27_ = 0
-  for _, _149_ in ipairs({{"format", "Format"}, {"jsonStringify", "JsonStringify"}}) do
-    local method = _149_[1]
-    local label = _149_[2]
+  for _, _154_ in ipairs({{"format", "Format"}, {"jsonStringify", "JsonStringify"}}) do
+    local method = _154_[1]
+    local label = _154_[2]
     local val_28_
-    local _150_
+    local _155_
     if container_method(container, method) then
-      _150_ = "Update_"
+      _155_ = "Update_"
     else
-      _150_ = "Make_"
+      _155_ = "Make_"
     end
-    local function _152_()
+    local function _157_()
       return zig_gen_method(method)
     end
-    val_28_ = {title = (_150_ .. label), action = _152_}
+    val_28_ = {title = (_155_ .. label), action = _157_}
     if (nil ~= val_28_) then
       i_27_ = (i_27_ + 1)
       tbl_26_[i_27_] = val_28_
@@ -1259,25 +1323,25 @@ local function zig_actions(params)
   local fn_node = fn_at(node)
   local container = container_at(node)
   local toggles
-  local _154_
+  local _159_
   if vim.g.zig_fix_all then
-    _154_ = ": On"
+    _159_ = ": On"
   else
-    _154_ = ": Off"
+    _159_ = ": Off"
   end
-  local function _156_()
+  local function _161_()
     return zig_toggle("zig_fix_all", "fix all")
   end
-  local _157_
+  local _162_
   if vim.g.zig_organise_imports then
-    _157_ = ": On"
+    _162_ = ": On"
   else
-    _157_ = ": Off"
+    _162_ = ": Off"
   end
-  local function _159_()
+  local function _164_()
     return zig_toggle("zig_organise_imports", "organise imports")
   end
-  toggles = {{title = ("Toggle_FixAll" .. _154_), action = _156_}, {title = ("Toggle_OrganiseImports" .. _157_), action = _159_}}
+  toggles = {{title = ("Toggle_FixAll" .. _159_), action = _161_}, {title = ("Toggle_OrganiseImports" .. _162_), action = _164_}}
   local actions
   if (fn_node and field(fn_node, "body")) then
     actions = fn_actions(fn_node, node)
@@ -1309,7 +1373,7 @@ local function apply_source_action(buf, kind)
   end
   return nil
 end
-local function _164_(args)
+local function _169_(args)
   if vim.g.zig_organise_imports then
     apply_source_action(args.buf, "source.organizeImports")
   else
@@ -1320,7 +1384,7 @@ local function _164_(args)
     return nil
   end
 end
-vim.api.nvim_create_autocmd("BufWritePre", {group = group, buffer = 0, callback = _164_})
+vim.api.nvim_create_autocmd("BufWritePre", {group = group, buffer = 0, callback = _169_})
 vim.bo.errorformat = table.concat({"%f:%l:%c: %trror: %m", "%f:%l:%c: %tote: %m", "%+Gerror: '%.%#' failed:", "%+Gthread %.%# panic: %.%#", "%-G%\\s%#%.%#/lib/zig/%.%#", "%\\s%#%f:%l:%c: 0x%*[0-9a-f] in %m", "%-G%.%#"}, ",")
 vim.b.test_cmd = "zig build test"
 vim.b.test_filter = "-Dtest-filter="
@@ -1351,14 +1415,14 @@ local function set_build_cmds(buf)
   end
 end
 set_build_cmds(vim.api.nvim_get_current_buf())
-local function _168_()
+local function _173_()
   if (vim.bo.filetype == "zig") then
     return set_build_cmds(vim.api.nvim_get_current_buf())
   else
     return nil
   end
 end
-vim.api.nvim_create_autocmd({"BufEnter", "BufWritePost", "DirChanged"}, {group = vim.api.nvim_create_augroup("zig_build_cmds", {clear = true}), callback = _168_})
+vim.api.nvim_create_autocmd({"BufEnter", "BufWritePost", "DirChanged"}, {group = vim.api.nvim_create_augroup("zig_build_cmds", {clear = true}), callback = _173_})
 local function test_name()
   local node = current_node()
   local test
@@ -1368,10 +1432,10 @@ local function test_name()
     test = find_ancestor_by_type(node, "test_declaration")
   end
   local name = (test and test:named_child(0))
-  local case_171_ = (name and name:type())
-  if (case_171_ == "identifier") then
+  local case_176_ = (name and name:type())
+  if (case_176_ == "identifier") then
     return text_of(name)
-  elseif (case_171_ == "string") then
+  elseif (case_176_ == "string") then
     local content = child_of_type(name, "string_content")
     return (content and text_of(content))
   else
@@ -1387,13 +1451,13 @@ local function zig_test_at()
   if (in_build and (filters or not name)) then
     return {name = name}
   else
-    local _173_
+    local _178_
     if name then
-      _173_ = (" --test-filter " .. vim.fn.shellescape(name, 1))
+      _178_ = (" --test-filter " .. vim.fn.shellescape(name, 1))
     else
-      _173_ = ""
+      _178_ = ""
     end
-    return {term = ("zig test " .. vim.fn.shellescape(file, 1) .. _173_)}
+    return {term = ("zig test " .. vim.fn.shellescape(file, 1) .. _178_)}
   end
 end
 if (_G.Utils and _G.Utils.test_at) then
@@ -1401,7 +1465,7 @@ if (_G.Utils and _G.Utils.test_at) then
 else
 end
 local function zig_pick_step()
-  local function _177_(out)
+  local function _182_(out)
     if (0 ~= out.code) then
       return vim.notify(out.stderr, vim.log.levels.ERROR)
     else
@@ -1419,7 +1483,7 @@ local function zig_pick_step()
         end
         steps = tbl_26_
       end
-      local function _179_(step)
+      local function _184_(step)
         if step then
           vim.g.run_cmd = ("zig build " .. step)
           return _G.Utils.run()
@@ -1427,9 +1491,9 @@ local function zig_pick_step()
           return nil
         end
       end
-      return vim.ui.select(steps, {prompt = "zig build step"}, _179_)
+      return vim.ui.select(steps, {prompt = "zig build step"}, _184_)
     end
   end
-  return vim.system({"zig", "build", "-l"}, {text = true}, vim.schedule_wrap(_177_))
+  return vim.system({"zig", "build", "-l"}, {text = true}, vim.schedule_wrap(_182_))
 end
 return vim.keymap.set("n", "<leader>ms", zig_pick_step, {buffer = 0, desc = "zig build step into run_cmd"})

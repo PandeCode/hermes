@@ -454,22 +454,6 @@
     (when (= (parent:type) :variable_declaration)
       (text_of (parent:named_child 0)))))
 
-(fn container_fields [node]
-  (icollect [child (node:iter_children)]
-    (let [name (field child :name)
-          type (field child :type)]
-      ;; `_` makes an enum non-exhaustive, it is no field. `struct {}` parses
-      ;; as one field with a missing name
-      (when (and (= (child:type) :container_field) (not (child:has_error))
-                 (not= (text_of name) "_"))
-        {:name (text_of name) :type (and type (text_of type))}))))
-
-(fn container_method [node name]
-  (accumulate [found nil child (node:iter_children)]
-    (or found (when (and (= (child:type) :function_declaration)
-                         (= (text_of (field child :name)) name))
-                child))))
-
 ;; the value of the declaration a type names, by its last part, so
 ;; Machine.Value finds `const Value = union {..}` inside Machine
 (fn decl_value [type]
@@ -481,6 +465,39 @@
       (or found (when (= (text_of decl) name)
                   (: (decl:parent) :named_child 1))))))
 
+;; `Stack` with const Stack = Array(Value) and const Array = std.ArrayList
+;; reads as std.ArrayList(Value). function types are left as they are
+(fn resolve [type]
+  (fn alias [name]
+    ;; types are TitleCase, a lowercase name is more likely a local
+    (let [value (and (: (name:match "[%w_]+$") :match "^%u") (decl_value name))]
+      (when (and value
+                 (or (= (value:type) :identifier)
+                     (= (value:type) :field_expression)
+                     (= (value:type) :call_expression)))
+        (text_of value))))
+
+  (var out type)
+  (for [_ 1 4 &until (out:find "fn%s*%(")]
+    (set out (out:gsub "[%a_][%w_%.]*" alias)))
+  out)
+
+(fn container_fields [node]
+  (icollect [child (node:iter_children)]
+    (let [name (field child :name)
+          type (field child :type)]
+      ;; `_` makes an enum non-exhaustive, it is no field. `struct {}` parses
+      ;; as one field with a missing name
+      (when (and (= (child:type) :container_field) (not (child:has_error))
+                 (not= (text_of name) "_"))
+        {:name (text_of name) :type (and type (resolve (text_of type)))}))))
+
+(fn container_method [node name]
+  (accumulate [found nil child (node:iter_children)]
+    (or found (when (and (= (child:type) :function_declaration)
+                         (= (text_of (field child :name)) name))
+                child))))
+
 ;; a type in this file that already has a format method takes {f}, zig
 ;; refuses {} on it
 (fn formats? [type self_name]
@@ -488,6 +505,10 @@
       (let [value (decl_value type)]
         (and value (. containers (value:type)) (container_method value :format)
              true))))
+
+(fn enum? [type]
+  (let [value (decl_value type)]
+    (and value (= (value:type) :enum_declaration))))
 
 (fn error_set? [type]
   (or (= type :anyerror) (vim.startswith type "error{")
@@ -508,6 +529,8 @@
       :t
       (formats? type self_name)
       :f
+      (enum? type)
+      :t
       :any))
 
 ;; the text between the outer parens of `Name(a, b(c, d))`, split at the
@@ -663,14 +686,43 @@
     (or found (and (= (child:type) :container_field)
                    (= (text_of (field child :name)) "_")))))
 
-(fn void? [f]
-  (or (not f.type) (= f.type :void)))
+;; allocators and io print as their vtable and have no json, function
+;; pointers neither. a struct leaves them out, a union prints the tag
+(fn hidden? [type]
+  (or (= type :std.mem.Allocator) (= type :std.Io) (= type :std.Random)
+      (type:find "fn%s*%(")))
+
+(fn no_value? [f]
+  (or (not f.type) (= f.type :void) (hidden? f.type)))
+
+;; writeAll("a"); writeAll("b") is writeAll("ab"), and a writeAll next to a
+;; one line print goes into its format string
+(fn merge_writes [lines]
+  (let [out []
+        escape #(pick-values 1 (-> $1 (: :gsub "{" "{{") (: :gsub "}" "}}")))]
+    (each [_ line (ipairs lines)]
+      (let [prev (. out (length out))
+            (pi pw) (if prev (prev:match "^(%s*)try w%.writeAll%(\"(.*)\"%);$"))
+            (li lw) (line:match "^(%s*)try w%.writeAll%(\"(.*)\"%);$")
+            (pp pf pa) (if prev
+                           (prev:match "^(%s*)try w%.print%(\"(.*)\", (%.{.*})%);$"))
+            (lp lf la) (line:match "^(%s*)try w%.print%(\"(.*)\", (%.{.*})%);$")]
+        (if (and pw lw (= pi li))
+            (tset out (length out) (.. li "try w.writeAll(\"" pw lw "\");"))
+            (and pw lf (= pi lp))
+            (tset out (length out)
+                  (.. lp "try w.print(\"" (escape pw) lf "\", " la ");"))
+            (and pf lw (= pp li))
+            (tset out (length out)
+                  (.. li "try w.print(\"" pf (escape lw) "\", " pa ");"))
+            (table.insert out line))))
+    out))
 
 ;; one print with every field when they all take a placeholder, otherwise
 ;; a print or a loop per field
 (fn format_struct [name fields]
   (let [shown (icollect [_ f (ipairs fields)]
-                (when (not (void? f)) f))
+                (when (not (no_value? f)) f))
         any_complex (accumulate [any false _ f (ipairs shown)]
                       (or any (complex? f.type)))
         exprs (icollect [_ f (ipairs shown)]
@@ -708,7 +760,7 @@
 (fn format_union [name fields]
   (let [lines ["switch (self) {"]]
     (each [_ f (ipairs fields)]
-      (if (void? f)
+      (if (no_value? f)
           (table.insert lines (.. "    ." f.name " => try w.writeAll(\"" f.name
                                   "\"),"))
           (complex? f.type)
@@ -738,8 +790,8 @@
                "    try w.print(\"{d}\", .{@backingInt(self)});"
                "}"]
               ["try w.writeAll(@tagName(self));"])
-    :union (format_union name fields)
-    :struct (format_struct name fields)))
+    :union (merge_writes (format_union name fields))
+    :struct (merge_writes (format_struct name fields))))
 
 ;; void tags are their name, the rest {"tag": payload}, structs an object of
 ;; their fields. lists write their items, maps with string keys an object
@@ -755,7 +807,7 @@
               ["try jws.write(@tagName(self));"])
     :union (let [lines ["switch (self) {"]]
              (each [_ f (ipairs fields)]
-               (if (void? f)
+               (if (no_value? f)
                    (table.insert lines
                                  (.. "    ." f.name " => try jws.write(\""
                                      f.name "\"),"))
@@ -774,7 +826,7 @@
              lines)
     :struct (let [lines ["try jws.beginObject();"]]
               (each [_ f (ipairs fields)]
-                (when (not (void? f))
+                (when (not (no_value? f))
                   (table.insert lines
                                 (.. "try jws.objectField(\"" f.name "\");"))
                   (vim.list_extend lines (json_value (.. :self. f.name) f.type))))
@@ -830,32 +882,35 @@
   (let [kind (. containers (node:type))]
     (not (or (untagged? kind node) (tuple? kind (container_fields node))))))
 
+(fn gen_method [node method]
+  (let [kind (. containers (node:type))
+        fields (container_fields node)
+        uses_self (or (not= kind :struct)
+                      (accumulate [any false _ f (ipairs fields)]
+                        (or any (not (no_value? f)))))
+        {: signature : body} (. methods method)
+        existing (container_method node method)
+        indent (.. (line_indent (node:start)) "    ")
+        lines (method_lines signature
+                            (body kind node (container_name node) fields)
+                            uses_self indent)]
+    (if existing
+        (let [(sr sc er ec) (existing:range)]
+          ;; the first line keeps the indent already in front of the node
+          (tset lines 1 (: (. lines 1) :sub (+ (length indent) 1)))
+          (vim.api.nvim_buf_set_text 0 sr sc er ec lines))
+        (insert_method node lines))))
+
 (fn zig_gen_method [method]
   (let [node (container_at (current_node))
-        kind (and node (. containers (node:type)))
-        fields (and node (container_fields node))
-        uses_self (or (not= kind :struct)
-                      (accumulate [any false _ f (ipairs (or fields []))]
-                        (or any (not= f.type :void))))]
+        kind (and node (. containers (node:type)))]
     (if (not node) (vim.notify "not in a struct, union or enum"
                                vim.log.levels.WARN)
         (untagged? kind node)
         (vim.notify "untagged union, nothing to switch on" vim.log.levels.WARN)
-        (tuple? kind fields)
+        (tuple? kind (container_fields node))
         (vim.notify "tuple struct, its fields have no names"
-                    vim.log.levels.WARN)
-        (let [{: signature : body} (. methods method)
-              existing (container_method node method)
-              indent (.. (line_indent (node:start)) "    ")
-              lines (method_lines signature
-                                  (body kind node (container_name node) fields)
-                                  uses_self indent)]
-          (if existing
-              (let [(sr sc er ec) (existing:range)]
-                ;; the first line keeps the indent already in front of the node
-                (tset lines 1 (: (. lines 1) :sub (+ (length indent) 1)))
-                (vim.api.nvim_buf_set_text 0 sr sc er ec lines))
-              (insert_method node lines))))))
+                    vim.log.levels.WARN) (gen_method node method))))
 
 (local null_ls (require :null-ls))
 
