@@ -470,40 +470,264 @@
                          (= (text_of (field child :name)) name))
                 child))))
 
+;; the value of the declaration a type names, by its last part, so
+;; Machine.Value finds `const Value = union {..}` inside Machine
+(fn decl_value [type]
+  (let [name (or (type:match "([%w_]+)$") type)
+        tree (. (: (vim.treesitter.get_parser 0 :zig) :parse) 1)
+        query (vim.treesitter.query.parse :zig
+                                          "(variable_declaration (identifier) @name)")]
+    (accumulate [found nil _ decl (query:iter_captures (tree:root) 0)]
+      (or found (when (= (text_of decl) name)
+                  (: (decl:parent) :named_child 1))))))
+
 ;; a type in this file that already has a format method takes {f}, zig
 ;; refuses {} on it
 (fn formats? [type self_name]
   (or (= type self_name)
-      (let [tree (. (: (vim.treesitter.get_parser 0 :zig) :parse) 1)
-            query (vim.treesitter.query.parse :zig
-                                              "(variable_declaration (identifier) @name)")]
-        (accumulate [found false _ decl (query:iter_captures (tree:root) 0)]
-          (or found
-              (and (= (text_of decl) type)
-                   (let [value (: (decl:parent) :named_child 1)]
-                     (and value (. containers (value:type))
-                          (container_method value :format) true))))))))
+      (let [value (decl_value type)]
+        (and value (. containers (value:type)) (container_method value :format)
+             true))))
+
+(fn error_set? [type]
+  (or (= type :anyerror) (vim.startswith type "error{")
+      (let [value (decl_value type)]
+        (and value (= (value:type) :error_set_declaration)))))
 
 ;; the placeholder for a field of `type`, without the braces
 (fn spec [type self_name]
-  (let [bare (type:gsub "^%*const%s+" "")
-        bare (bare:gsub "^%*" "")]
-    (if (type:match "^%?")
-        (let [inner (spec (type:sub 2) self_name)]
-          (if (= inner :any) :any (.. "?" inner)))
-        (or (type:match "^%[.-%]%s*const%s+u8$") (type:match "^%[.-%]u8$"))
-        :s
-        (or (type:match "^[iuf]%d+$") (type:match "^[iu]size$")
-            (type:match "^comptime_") (type:match "^c_"))
-        :d
-        (formats? bare self_name)
-        :f
-        :any)))
+  (if (type:match "^%?")
+      (let [inner (spec (type:sub 2) self_name)]
+        (if (= inner :any) :any (.. "?" inner)))
+      (or (type:match "^%[.-%]%s*const%s+u8$") (type:match "^%[.-%]u8$"))
+      :s
+      (or (type:match "^[iuf]%d+$") (type:match "^[iu]size$")
+          (type:match "^comptime_") (type:match "^c_"))
+      :d
+      (error_set? type)
+      :t
+      (formats? type self_name)
+      :f
+      :any))
+
+;; the text between the outer parens of `Name(a, b(c, d))`, split at the
+;; commas that are not inside other brackets
+(fn type_args [type]
+  (let [inner (or (type:match "%((.*)%)$") "")
+        args []]
+    (var depth 0)
+    (var start 1)
+    (for [i 1 (length inner)]
+      (let [c (inner:sub i i)]
+        (if (c:match "[%(%[{]") (set depth (+ depth 1))
+            (c:match "[%)%]}]") (set depth (- depth 1))
+            (and (= c ",") (= depth 0)) (do
+                                          (table.insert args
+                                                        (vim.trim (inner:sub start
+                                                                             (- i
+                                                                                1))))
+                                          (set start (+ i 1))))))
+    (table.insert args (vim.trim (inner:sub start)))
+    args))
+
+(fn pointee [type]
+  (or (type:match "^%*const%s+(.+)$") (type:match "^%*(.+)$")))
+
+;; std lists and maps, or a slice or array of anything but u8, which prints
+;; as a string
+(fn collection [type]
+  (let [bare (or (pointee type) type)
+        name (bare:match "^([%w_%.]+)%(")
+        args (type_args bare)]
+    (if (not name)
+        (let [(inner elem) (bare:match "^%[([^%]]*)%]%s*(.+)$")
+              elem (and elem (elem:gsub "^const%s+" ""))]
+          (when (and elem (not (inner:find "*" 1 true)) (not= elem :u8))
+            {:kind :slice : elem}))
+        (or (name:match "ArrayList%w*$") (name:match "array_list%.%w+$"))
+        {:kind :list :elem (. args 1)}
+        (name:match "String%w*HashMap%w*$")
+        {:kind :map :key "[]const u8" :value (. args 1)}
+        (or (name:match "HashMap%w*$") (name:match "hash_map%.%w+$"))
+        {:kind :map :key (. args 1) :value (. args 2)})))
+
+;; *T prints and writes as T, lists and maps keep the pointer, .items and
+;; .iterator() go through it
+(fn deref [expr type]
+  (let [to (pointee type)]
+    (if (and to (not= to :anyopaque) (not (collection type)))
+        (deref (.. expr ".*") to)
+        (values expr type))))
+
+(fn optional_collection [type]
+  (and (type:match "^%?") (collection (type:sub 2)) (type:sub 2)))
+
+(fn indent_lines [lines]
+  (icollect [_ line (ipairs lines)] (.. "    " line)))
+
+;; ?T of a list or map unwraps into `some`, null prints null
+(fn unwrap [expr inner value_lines null_line]
+  (doto [(.. "if (" expr ") |some| {")]
+    (vim.list_extend (indent_lines (value_lines :some inner)))
+    (table.insert (.. "} else " null_line))))
+
+;; statements that print the value of `expr`, [a, b] for lists and slices
+;; and { k: v } for maps. elements take a placeholder, lists of lists are
+;; left to {any}
+(fn format_value [expr type self_name]
+  (let [(expr type) (deref expr type)
+        inner (optional_collection type)]
+    (case (collection type)
+      {:kind :map : key : value} (let [(k ktype) (deref "e.key_ptr.*" key)
+                                       (v vtype) (deref "e.value_ptr.*" value)]
+                                   ["try w.writeAll(\"{ \");"
+                                    "{"
+                                    (.. "    var it = " expr ".iterator();")
+                                    "    var i: usize = 0;"
+                                    "    while (it.next()) |e| : (i += 1) {"
+                                    "        if (i != 0) try w.writeAll(\", \");"
+                                    (.. "        try w.print(\"{"
+                                        (spec ktype self_name) "}: {"
+                                        (spec vtype self_name) "}\", .{ " k ", "
+                                        v " });")
+                                    "    }"
+                                    "}"
+                                    "try w.writeAll(\" }\");"])
+      {:kind :list :elem :u8} [(.. "try w.print(\"{s}\", .{" expr ".items});")]
+      {: kind : elem} (let [(item itype) (deref :item elem)]
+                        ["try w.writeAll(\"[\");"
+                         (.. "for (" expr (if (= kind :list) ".items" "")
+                             ", 0..) |item, i| {")
+                         "    if (i != 0) try w.writeAll(\", \");"
+                         (.. "    try w.print(\"{" (spec itype self_name)
+                             "}\", .{" item "});")
+                         "}"
+                         "try w.writeAll(\"]\");"])
+      _ (if inner
+            (unwrap expr inner #(format_value $1 $2 self_name)
+                    "try w.writeAll(\"null\");")
+            [(.. "try w.print(\"{" (spec type self_name) "}\", .{" expr "});")]))))
+
+(fn json_value [expr type]
+  (let [(expr type) (deref expr type)
+        inner (optional_collection type)]
+    (case (collection type)
+      {:kind :map : key} (if (= (spec key) :s)
+                             ["{"
+                              "    try jws.beginObject();"
+                              (.. "    var it = " expr ".iterator();")
+                              "    while (it.next()) |e| {"
+                              "        try jws.objectField(e.key_ptr.*);"
+                              "        try jws.write(e.value_ptr.*);"
+                              "    }"
+                              "    try jws.endObject();"
+                              "}"]
+                             ["{"
+                              "    try jws.beginArray();"
+                              (.. "    var it = " expr ".iterator();")
+                              "    while (it.next()) |e| {"
+                              "        try jws.beginArray();"
+                              "        try jws.write(e.key_ptr.*);"
+                              "        try jws.write(e.value_ptr.*);"
+                              "        try jws.endArray();"
+                              "    }"
+                              "    try jws.endArray();"
+                              "}"])
+      {:kind :list} [(.. "try jws.write(" expr ".items);")]
+      _ (if inner
+            (unwrap expr inner json_value "try jws.write(null);")
+            [(.. "try jws.write(" expr ");")]))))
+
+;; text before and after a value goes into the writeAll it starts or ends
+;; with, when it has one
+(fn wrap_value [before lines after]
+  (let [out (vim.list_slice lines)
+        write #(.. "try w.writeAll(\"" $1 "\");")
+        written #($1:match "^try w%.writeAll%(\"(.*)\"%);$")
+        first (written (. out 1))
+        last (written (. out (length out)))]
+    (if first (tset out 1 (write (.. before first)))
+        (table.insert out 1 (write before)))
+    (when (not= after "")
+      (if last (tset out (length out) (write (.. last after)))
+          (table.insert out (write after))))
+    out))
+
+;; a field that takes more than one print statement
+(fn complex? [type]
+  (let [(_ type) (deref "" type)]
+    (or (collection type) (optional_collection type))))
 
 (fn nonexhaustive? [node]
   (accumulate [found false child (node:iter_children)]
     (or found (and (= (child:type) :container_field)
                    (= (text_of (field child :name)) "_")))))
+
+(fn void? [f]
+  (or (not f.type) (= f.type :void)))
+
+;; one print with every field when they all take a placeholder, otherwise
+;; a print or a loop per field
+(fn format_struct [name fields]
+  (let [shown (icollect [_ f (ipairs fields)]
+                (when (not (void? f)) f))
+        any_complex (accumulate [any false _ f (ipairs shown)]
+                      (or any (complex? f.type)))
+        exprs (icollect [_ f (ipairs shown)]
+                [(deref (.. :self. f.name) f.type)])
+        parts (icollect [i f (ipairs shown)]
+                (.. "." f.name " = {" (spec (. exprs i 2) name) "}"))
+        args (icollect [_ [expr] (ipairs exprs)] expr)
+        text (.. (or name "") "{{ " (table.concat parts ", ") " }}")]
+    (if (= 0 (length shown)) [(.. "try w.writeAll(\"" (or name "") "{}\");")]
+        any_complex (let [lines [(.. "try w.writeAll(\"" (or name "") "{ \");")]]
+                     (each [i f (ipairs shown)]
+                       (let [label (.. (if (= i 1) "" ", ") "." f.name " = ")]
+                         (if (complex? f.type)
+                             (vim.list_extend lines
+                                              (wrap_value label
+                                                          (format_value (.. :self.
+                                                                            f.name)
+                                                                        f.type
+                                                                        name)
+                                                          ""))
+                             (table.insert lines
+                                           (.. "try w.print(\"" label "{"
+                                               (spec (. exprs i 2) name)
+                                               "}\", .{" (. args i) "});")))))
+                     (table.insert lines "try w.writeAll(\" }\");")
+                     lines)
+        ;; zig fmt keeps a trailing comma list one per line
+        (> (length args) 3) (let [lines [(.. "try w.print(\"" text "\", .{")]]
+                             (each [_ a (ipairs args)]
+                               (table.insert lines (.. "    " a ",")))
+                             (table.insert lines "});")
+                             lines)
+        [(.. "try w.print(\"" text "\", .{ " (table.concat args ", ") " });")])))
+
+(fn format_union [name fields]
+  (let [lines ["switch (self) {"]]
+    (each [_ f (ipairs fields)]
+      (if (void? f)
+          (table.insert lines (.. "    ." f.name " => try w.writeAll(\"" f.name
+                                  "\"),"))
+          (complex? f.type)
+          (do
+            (table.insert lines (.. "    ." f.name " => |v| {"))
+            (vim.list_extend lines
+                             (indent_lines (indent_lines (wrap_value (.. f.name
+                                                                         "(")
+                                                                     (format_value :v
+                                                                                   f.type
+                                                                                   name)
+                                                                     ")"))))
+            (table.insert lines "    },"))
+          (let [(expr type) (deref :v f.type)]
+            (table.insert lines (.. "    ." f.name " => |v| try w.print(\""
+                                    f.name "({" (spec type name) "})\", .{" expr
+                                    "}),")))))
+    (table.insert lines "}")
+    lines))
 
 (fn format_body [kind node name fields]
   (case kind
@@ -514,37 +738,12 @@
                "    try w.print(\"{d}\", .{@backingInt(self)});"
                "}"]
               ["try w.writeAll(@tagName(self));"])
-    :union (let [lines ["switch (self) {"]]
-             (each [_ f (ipairs fields)]
-               (table.insert lines
-                             (if (or (not f.type) (= f.type :void))
-                                 (.. "    ." f.name " => try w.writeAll(\""
-                                     f.name "\"),")
-                                 (.. "    ." f.name " => |v| try w.print(\""
-                                     f.name "({" (spec f.type name)
-                                     "})\", .{v}),"))))
-             (table.insert lines "}")
-             lines)
-    :struct (let [shown (icollect [_ f (ipairs fields)]
-                          (when (not= f.type :void) f))
-                  parts (icollect [_ f (ipairs shown)]
-                          (.. "." f.name " = {" (spec f.type name) "}"))
-                  text (.. (or name "") "{{ " (table.concat parts ", ") " }}")
-                  args (icollect [_ f (ipairs shown)] (.. :self. f.name))]
-              (if (= 0 (length shown))
-                  [(.. "try w.writeAll(\"" (or name "") "{}\");")]
-                  ;; zig fmt keeps a trailing comma list one per line
-                  (> (length args) 3)
-                  (let [lines [(.. "try w.print(\"" text "\", .{")]]
-                    (each [_ a (ipairs args)]
-                      (table.insert lines (.. "    " a ",")))
-                    (table.insert lines "});")
-                    lines)
-                  [(.. "try w.print(\"" text "\", .{ " (table.concat args ", ")
-                       " });")]))))
+    :union (format_union name fields)
+    :struct (format_struct name fields)))
 
 ;; void tags are their name, the rest {"tag": payload}, structs an object of
-;; their fields
+;; their fields. lists write their items, maps with string keys an object
+;; and other maps [[key, value], ..]
 (fn json_body [kind node _ fields]
   (case kind
     :enum (if (nonexhaustive? node)
@@ -556,26 +755,29 @@
               ["try jws.write(@tagName(self));"])
     :union (let [lines ["switch (self) {"]]
              (each [_ f (ipairs fields)]
-               (if (or (not f.type) (= f.type :void))
+               (if (void? f)
                    (table.insert lines
                                  (.. "    ." f.name " => try jws.write(\""
                                      f.name "\"),"))
-                   (each [_ line (ipairs [(.. "    ." f.name " => |v| {")
-                                          "        try jws.beginObject();"
-                                          (.. "        try jws.objectField(\""
-                                              f.name "\");")
-                                          "        try jws.write(v);"
-                                          "        try jws.endObject();"
-                                          "    },"])]
-                     (table.insert lines line))))
+                   (do
+                     (table.insert lines (.. "    ." f.name " => |v| {"))
+                     (table.insert lines "        try jws.beginObject();")
+                     (table.insert lines
+                                   (.. "        try jws.objectField(\"" f.name
+                                       "\");"))
+                     (vim.list_extend lines
+                                      (indent_lines (indent_lines (json_value :v
+                                                                              f.type))))
+                     (table.insert lines "        try jws.endObject();")
+                     (table.insert lines "    },"))))
              (table.insert lines "}")
              lines)
     :struct (let [lines ["try jws.beginObject();"]]
               (each [_ f (ipairs fields)]
-                (when (not= f.type :void)
+                (when (not (void? f))
                   (table.insert lines
                                 (.. "try jws.objectField(\"" f.name "\");"))
-                  (table.insert lines (.. "try jws.write(self." f.name ");"))))
+                  (vim.list_extend lines (json_value (.. :self. f.name) f.type))))
               (table.insert lines "try jws.endObject();")
               lines)))
 
