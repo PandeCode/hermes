@@ -912,6 +912,56 @@
         (vim.notify "tuple struct, its fields have no names"
                     vim.log.levels.WARN) (gen_method node method))))
 
+;; the types of this file a type's fields hold, through lists, maps and
+;; aliases
+(fn used_types [node]
+  (let [found []]
+    (each [_ f (ipairs (container_fields node))]
+      (when (not (no_value? f))
+        (each [name (f.type:gmatch "[%a_][%w_%.]*")]
+          (let [value (decl_value name)]
+            (when (and value (. containers (value:type)))
+              (table.insert found value))))))
+    found))
+
+;; the type and every type it holds that has no `method` yet, innermost
+;; first, so each outer method finds the {f} of the ones inside
+(fn cascade [node method]
+  (let [order []
+        seen {}]
+    (fn visit [n]
+      (when (not (. seen (n:id)))
+        (tset seen (n:id) true)
+        (each [_ t (ipairs (used_types n))]
+          (visit t))
+        (when (or (= n node)
+                  (and (generates? n) (not (container_method n method))))
+          (table.insert order n))))
+
+    (visit node)
+    order))
+
+(local cascade_ns (vim.api.nvim_create_namespace :zig_cascade))
+
+;; each edit moves the types after it, an extmark at each start follows
+(fn zig_cascade_method [method]
+  (let [node (container_at (current_node))
+        marks (icollect [_ n (ipairs (cascade node method))]
+                (let [(row col) (n:start)]
+                  (vim.api.nvim_buf_set_extmark 0 cascade_ns row col {})))]
+    (each [_ mark (ipairs marks)]
+      (let [[row col] (vim.api.nvim_buf_get_extmark_by_id 0 cascade_ns mark {})
+            parser (vim.treesitter.get_parser 0 :zig)]
+        (parser:parse)
+        (gen_method (container_at (parser:named_node_for_range [row
+                                                                col
+                                                                row
+                                                                col]))
+                    method)))
+    (vim.api.nvim_buf_clear_namespace 0 cascade_ns 0 -1)
+    (vim.notify (.. method " on " (length marks) " type"
+                    (if (= 1 (length marks)) "" :s)))))
+
 (local null_ls (require :null-ls))
 
 ;; the function actions only show up with the cursor in a function, and
@@ -949,11 +999,22 @@
                      :action #(zig_toggle_param name type)}))
     actions))
 
+;; Cascade_ shows up when types inside have no method yet
 (fn method_actions [container]
-  (icollect [_ [method label] (ipairs [[:format :Format]
-                                       [:jsonStringify :JsonStringify]])]
-    {:title (.. (if (container_method container method) :Update_ :Make_) label)
-     :action #(zig_gen_method method)}))
+  (let [actions []]
+    (each [_ [method label] (ipairs [[:format :Format]
+                                     [:jsonStringify :JsonStringify]])]
+      (table.insert actions
+                    {:title (.. (if (container_method container method)
+                                    :Update_
+                                    :Make_)
+                                label)
+                     :action #(zig_gen_method method)})
+      (when (> (length (cascade container method)) 1)
+        (table.insert actions
+                      {:title (.. :Cascade_ label)
+                       :action #(zig_cascade_method method)})))
+    actions))
 
 (fn zig_actions [params]
   (let [node (node_at params)

@@ -1238,6 +1238,81 @@ local function zig_gen_method(method)
     return gen_method(node, method)
   end
 end
+local function used_types(node)
+  local found = {}
+  for _, f in ipairs(container_fields(node)) do
+    if not no_value_3f(f) then
+      for name in f.type:gmatch("[%a_][%w_%.]*") do
+        local value = decl_value(name)
+        if (value and containers[value:type()]) then
+          table.insert(found, value)
+        else
+        end
+      end
+    else
+    end
+  end
+  return found
+end
+local function cascade(node, method)
+  local order = {}
+  local seen = {}
+  local function visit(n)
+    if not seen[n:id()] then
+      seen[n:id()] = true
+      for _, t in ipairs(used_types(n)) do
+        visit(t)
+      end
+      if ((n == node) or (generates_3f(n) and not container_method(n, method))) then
+        return table.insert(order, n)
+      else
+        return nil
+      end
+    else
+      return nil
+    end
+  end
+  visit(node)
+  return order
+end
+local cascade_ns = vim.api.nvim_create_namespace("zig_cascade")
+local function zig_cascade_method(method)
+  local node = container_at(current_node())
+  local marks
+  do
+    local tbl_26_ = {}
+    local i_27_ = 0
+    for _, n in ipairs(cascade(node, method)) do
+      local val_28_
+      do
+        local row, col = n:start()
+        val_28_ = vim.api.nvim_buf_set_extmark(0, cascade_ns, row, col, {})
+      end
+      if (nil ~= val_28_) then
+        i_27_ = (i_27_ + 1)
+        tbl_26_[i_27_] = val_28_
+      else
+      end
+    end
+    marks = tbl_26_
+  end
+  for _, mark in ipairs(marks) do
+    local _let_149_ = vim.api.nvim_buf_get_extmark_by_id(0, cascade_ns, mark, {})
+    local row = _let_149_[1]
+    local col = _let_149_[2]
+    local parser = vim.treesitter.get_parser(0, "zig")
+    parser:parse()
+    gen_method(container_at(parser:named_node_for_range({row, col, row, col})), method)
+  end
+  vim.api.nvim_buf_clear_namespace(0, cascade_ns, 0, -1)
+  local _150_
+  if (1 == #marks) then
+    _150_ = ""
+  else
+    _150_ = "s"
+  end
+  return vim.notify((method .. " on " .. #marks .. " type" .. _150_))
+end
 local null_ls = require("null-ls")
 local function node_at(params)
   local parser = vim.treesitter.get_parser(params.bufnr, "zig", {error = false})
@@ -1267,81 +1342,81 @@ local function fn_actions(fn_node, node)
     actions = {{title = "Add_Errors", action = zig_gen_errs}}
   end
   if call then
-    local _147_
+    local _155_
     if tried_3f(call) then
-      _147_ = "Remove_Try"
+      _155_ = "Remove_Try"
     else
-      _147_ = "Add_Try"
+      _155_ = "Add_Try"
     end
-    table.insert(actions, {title = _147_, action = zig_toggle_try})
+    table.insert(actions, {title = _155_, action = zig_toggle_try})
   else
   end
-  for _, _150_ in ipairs(param_actions) do
-    local label = _150_[1]
-    local name = _150_[2]
-    local type = _150_[3]
-    local _151_
+  for _, _158_ in ipairs(param_actions) do
+    local label = _158_[1]
+    local name = _158_[2]
+    local type = _158_[3]
+    local _159_
     if param_index(params, name) then
-      _151_ = "Remove_"
+      _159_ = "Remove_"
     else
-      _151_ = "Add_"
+      _159_ = "Add_"
     end
-    local function _153_()
+    local function _161_()
       return zig_toggle_param(name, type)
     end
-    table.insert(actions, {title = (_151_ .. label), action = _153_})
+    table.insert(actions, {title = (_159_ .. label), action = _161_})
   end
   return actions
 end
 local function method_actions(container)
-  local tbl_26_ = {}
-  local i_27_ = 0
-  for _, _154_ in ipairs({{"format", "Format"}, {"jsonStringify", "JsonStringify"}}) do
-    local method = _154_[1]
-    local label = _154_[2]
-    local val_28_
-    local _155_
+  local actions = {}
+  for _, _162_ in ipairs({{"format", "Format"}, {"jsonStringify", "JsonStringify"}}) do
+    local method = _162_[1]
+    local label = _162_[2]
+    local _163_
     if container_method(container, method) then
-      _155_ = "Update_"
+      _163_ = "Update_"
     else
-      _155_ = "Make_"
+      _163_ = "Make_"
     end
-    local function _157_()
+    local function _165_()
       return zig_gen_method(method)
     end
-    val_28_ = {title = (_155_ .. label), action = _157_}
-    if (nil ~= val_28_) then
-      i_27_ = (i_27_ + 1)
-      tbl_26_[i_27_] = val_28_
+    table.insert(actions, {title = (_163_ .. label), action = _165_})
+    if (#cascade(container, method) > 1) then
+      local function _166_()
+        return zig_cascade_method(method)
+      end
+      table.insert(actions, {title = ("Cascade_" .. label), action = _166_})
     else
     end
   end
-  return tbl_26_
+  return actions
 end
 local function zig_actions(params)
   local node = node_at(params)
   local fn_node = fn_at(node)
   local container = container_at(node)
   local toggles
-  local _159_
+  local _168_
   if vim.g.zig_fix_all then
-    _159_ = ": On"
+    _168_ = ": On"
   else
-    _159_ = ": Off"
+    _168_ = ": Off"
   end
-  local function _161_()
+  local function _170_()
     return zig_toggle("zig_fix_all", "fix all")
   end
-  local _162_
+  local _171_
   if vim.g.zig_organise_imports then
-    _162_ = ": On"
+    _171_ = ": On"
   else
-    _162_ = ": Off"
+    _171_ = ": Off"
   end
-  local function _164_()
+  local function _173_()
     return zig_toggle("zig_organise_imports", "organise imports")
   end
-  toggles = {{title = ("Toggle_FixAll" .. _159_), action = _161_}, {title = ("Toggle_OrganiseImports" .. _162_), action = _164_}}
+  toggles = {{title = ("Toggle_FixAll" .. _168_), action = _170_}, {title = ("Toggle_OrganiseImports" .. _171_), action = _173_}}
   local actions
   if (fn_node and field(fn_node, "body")) then
     actions = fn_actions(fn_node, node)
@@ -1373,7 +1448,7 @@ local function apply_source_action(buf, kind)
   end
   return nil
 end
-local function _169_(args)
+local function _178_(args)
   if vim.g.zig_organise_imports then
     apply_source_action(args.buf, "source.organizeImports")
   else
@@ -1384,7 +1459,7 @@ local function _169_(args)
     return nil
   end
 end
-vim.api.nvim_create_autocmd("BufWritePre", {group = group, buffer = 0, callback = _169_})
+vim.api.nvim_create_autocmd("BufWritePre", {group = group, buffer = 0, callback = _178_})
 vim.bo.errorformat = table.concat({"%f:%l:%c: %trror: %m", "%f:%l:%c: %tote: %m", "%+Gerror: '%.%#' failed:", "%+Gthread %.%# panic: %.%#", "%-G%\\s%#%.%#/lib/zig/%.%#", "%\\s%#%f:%l:%c: 0x%*[0-9a-f] in %m", "%-G%.%#"}, ",")
 vim.b.test_cmd = "zig build test"
 vim.b.test_filter = "-Dtest-filter="
@@ -1415,14 +1490,14 @@ local function set_build_cmds(buf)
   end
 end
 set_build_cmds(vim.api.nvim_get_current_buf())
-local function _173_()
+local function _182_()
   if (vim.bo.filetype == "zig") then
     return set_build_cmds(vim.api.nvim_get_current_buf())
   else
     return nil
   end
 end
-vim.api.nvim_create_autocmd({"BufEnter", "BufWritePost", "DirChanged"}, {group = vim.api.nvim_create_augroup("zig_build_cmds", {clear = true}), callback = _173_})
+vim.api.nvim_create_autocmd({"BufEnter", "BufWritePost", "DirChanged"}, {group = vim.api.nvim_create_augroup("zig_build_cmds", {clear = true}), callback = _182_})
 local function test_name()
   local node = current_node()
   local test
@@ -1432,10 +1507,10 @@ local function test_name()
     test = find_ancestor_by_type(node, "test_declaration")
   end
   local name = (test and test:named_child(0))
-  local case_176_ = (name and name:type())
-  if (case_176_ == "identifier") then
+  local case_185_ = (name and name:type())
+  if (case_185_ == "identifier") then
     return text_of(name)
-  elseif (case_176_ == "string") then
+  elseif (case_185_ == "string") then
     local content = child_of_type(name, "string_content")
     return (content and text_of(content))
   else
@@ -1451,13 +1526,13 @@ local function zig_test_at()
   if (in_build and (filters or not name)) then
     return {name = name}
   else
-    local _178_
+    local _187_
     if name then
-      _178_ = (" --test-filter " .. vim.fn.shellescape(name, 1))
+      _187_ = (" --test-filter " .. vim.fn.shellescape(name, 1))
     else
-      _178_ = ""
+      _187_ = ""
     end
-    return {term = ("zig test " .. vim.fn.shellescape(file, 1) .. _178_)}
+    return {term = ("zig test " .. vim.fn.shellescape(file, 1) .. _187_)}
   end
 end
 if (_G.Utils and _G.Utils.test_at) then
@@ -1465,7 +1540,7 @@ if (_G.Utils and _G.Utils.test_at) then
 else
 end
 local function zig_pick_step()
-  local function _182_(out)
+  local function _191_(out)
     if (0 ~= out.code) then
       return vim.notify(out.stderr, vim.log.levels.ERROR)
     else
@@ -1483,7 +1558,7 @@ local function zig_pick_step()
         end
         steps = tbl_26_
       end
-      local function _184_(step)
+      local function _193_(step)
         if step then
           vim.g.run_cmd = ("zig build " .. step)
           return _G.Utils.run()
@@ -1491,9 +1566,9 @@ local function zig_pick_step()
           return nil
         end
       end
-      return vim.ui.select(steps, {prompt = "zig build step"}, _184_)
+      return vim.ui.select(steps, {prompt = "zig build step"}, _193_)
     end
   end
-  return vim.system({"zig", "build", "-l"}, {text = true}, vim.schedule_wrap(_182_))
+  return vim.system({"zig", "build", "-l"}, {text = true}, vim.schedule_wrap(_191_))
 end
 return vim.keymap.set("n", "<leader>ms", zig_pick_step, {buffer = 0, desc = "zig build step into run_cmd"})
