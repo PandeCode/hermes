@@ -269,30 +269,34 @@ local function refind_fn(row, col)
   parser:parse()
   return find_ancestor_by_type(parser:named_node_for_range({row, col, row, col}), "function_declaration")
 end
-local function add_param(found, name, type)
-  local params = child_of_type(found, "parameters")
-  local _let_33_ = edit_callers(found, add_arg(name, has_self(params), params:named_child_count()), ("added " .. name .. " to"))
-  local row = _let_33_[1]
-  local col = _let_33_[2]
-  local fn_node = refind_fn(row, col)
-  local params0 = child_of_type(fn_node, "parameters")
+local function add_discard(fn_node, name)
   local body = field(fn_node, "body")
   local _, _0, end_row = body:range()
   local brow, bcol = body:start()
-  local prow, pcol = params0:start()
   local indent = line_indent(fn_node:start())
   local one_line = (brow == end_row)
-  local param = (name .. ": " .. type)
   if not uses(body, name) then
-    local _34_
+    local _33_
     if one_line then
-      _34_ = ("\n" .. indent)
+      _33_ = ("\n" .. indent)
     else
-      _34_ = ""
+      _33_ = ""
     end
-    insert_text(brow, (bcol + 1), ("\n" .. indent .. "    _ = " .. name .. ";" .. _34_))
+    return insert_text(brow, (bcol + 1), ("\n" .. indent .. "    _ = " .. name .. ";" .. _33_))
   else
+    return nil
   end
+end
+local function add_param(found, name, type)
+  local params = child_of_type(found, "parameters")
+  local _let_36_ = edit_callers(found, add_arg(name, has_self(params), params:named_child_count()), ("added " .. name .. " to"))
+  local row = _let_36_[1]
+  local col = _let_36_[2]
+  local fn_node = refind_fn(row, col)
+  local params0 = child_of_type(fn_node, "parameters")
+  local prow, pcol = params0:start()
+  local param = (name .. ": " .. type)
+  add_discard(fn_node, name)
   local first = has_self(params0)
   if first then
     local srow, scol = first:end_()
@@ -308,11 +312,7 @@ local function add_param(found, name, type)
     return insert_text(prow, (pcol + 1), _37_())
   end
 end
-local function remove_param(found, name, index)
-  local params = child_of_type(found, "parameters")
-  local _let_39_ = edit_callers(found, remove_arg(index, has_self(params), params:named_child_count()), ("took " .. name .. " out of"))
-  local row = _let_39_[1]
-  local col = _let_39_[2]
+local function drop_param(row, col, name, index)
   local fn_node = refind_fn(row, col)
   local body = field(fn_node, "body")
   local brow, _ = body:start()
@@ -324,11 +324,11 @@ local function remove_param(found, name, index)
     end
   end
   do
-    local _let_41_ = list_item_range(child_of_type(fn_node, "parameters"):named_child(index))
-    local sr = _let_41_[1]
-    local sc = _let_41_[2]
-    local er = _let_41_[3]
-    local ec = _let_41_[4]
+    local _let_40_ = list_item_range(child_of_type(fn_node, "parameters"):named_child(index))
+    local sr = _let_40_[1]
+    local sc = _let_40_[2]
+    local er = _let_40_[3]
+    local ec = _let_40_[4]
     vim.api.nvim_buf_set_text(0, sr, sc, er, ec, {""})
   end
   local body0 = field(refind_fn(row, col), "body")
@@ -341,6 +341,13 @@ local function remove_param(found, name, index)
   else
     return nil
   end
+end
+local function remove_param(found, name, index)
+  local params = child_of_type(found, "parameters")
+  local _let_43_ = edit_callers(found, remove_arg(index, has_self(params), params:named_child_count()), ("took " .. name .. " out of"))
+  local row = _let_43_[1]
+  local col = _let_43_[2]
+  return drop_param(row, col, name, index)
 end
 local function zig_toggle_param(name, type)
   local found = current_fn()
@@ -606,7 +613,7 @@ end
 local function decl_value(type)
   local name = (type:match("([%w_]+)$") or type)
   local tree = vim.treesitter.get_parser(0, "zig"):parse()[1]
-  local query = vim.treesitter.query.parse("zig", "(variable_declaration (identifier) @name)")
+  local query = vim.treesitter.query.parse("zig", "(variable_declaration . (identifier) @name)")
   local found = nil
   for _, decl in query:iter_captures(tree:root(), 0) do
     local or_76_ = found
@@ -620,6 +627,15 @@ local function decl_value(type)
     found = or_76_
   end
   return found
+end
+local function decl_init(decl)
+  local last = decl:named_child((decl:named_child_count() - 1))
+  local type = field(decl, "type")
+  if ((decl:type() == "variable_declaration") and last and not (type and last:equal(type))) then
+    return last
+  else
+    return nil
+  end
 end
 local function resolve(type)
   local function alias(name)
@@ -637,6 +653,13 @@ local function resolve(type)
   end
   return out
 end
+local function default_3f(child)
+  local found = false
+  for c in child:iter_children() do
+    found = (found or (c:type() == "="))
+  end
+  return found
+end
 local function container_fields(node)
   local tbl_26_ = {}
   local i_27_ = 0
@@ -646,7 +669,7 @@ local function container_fields(node)
       local name = field(child, "name")
       local type = field(child, "type")
       if ((child:type() == "container_field") and not child:has_error() and (text_of(name) ~= "_")) then
-        val_28_ = {name = text_of(name), type = (type and resolve(text_of(type)))}
+        val_28_ = {name = text_of(name), type = (type and resolve(text_of(type))), text = (type and text_of(type)), default = default_3f(child)}
       else
         val_28_ = nil
       end
@@ -662,37 +685,37 @@ end
 local function container_method(node, name)
   local found = nil
   for child in node:iter_children() do
-    local or_81_ = found
-    if not or_81_ then
+    local or_82_ = found
+    if not or_82_ then
       if ((child:type() == "function_declaration") and (text_of(field(child, "name")) == name)) then
-        or_81_ = child
+        or_82_ = child
       else
-        or_81_ = nil
+        or_82_ = nil
       end
     end
-    found = or_81_
+    found = or_82_
   end
   return found
 end
 local function formats_3f(type, self_name)
-  local or_83_ = (type == self_name)
-  if not or_83_ then
+  local or_84_ = (type == self_name)
+  if not or_84_ then
     local value = decl_value(type)
-    or_83_ = (value and containers[value:type()] and container_method(value, "format") and true)
+    or_84_ = (value and containers[value:type()] and container_method(value, "format") and true)
   end
-  return or_83_
+  return or_84_
 end
 local function enum_3f(type)
   local value = decl_value(type)
   return (value and (value:type() == "enum_declaration"))
 end
 local function error_set_3f(type)
-  local or_85_ = (type == "anyerror") or vim.startswith(type, "error{")
-  if not or_85_ then
+  local or_86_ = (type == "anyerror") or vim.startswith(type, "error{")
+  if not or_86_ then
     local value = decl_value(type)
-    or_85_ = (value and (value:type() == "error_set_declaration"))
+    or_86_ = (value and (value:type() == "error_set_declaration"))
   end
-  return or_85_
+  return or_86_
 end
 local function spec(type, self_name)
   if type:match("^%?") then
@@ -794,33 +817,33 @@ end
 local function format_value(expr, type, self_name)
   local expr0, type0 = deref(expr, type)
   local inner = optional_collection(type0)
-  local case_94_ = collection(type0)
-  if ((_G.type(case_94_) == "table") and (case_94_.kind == "map") and (nil ~= case_94_.key) and (nil ~= case_94_.value)) then
-    local key = case_94_.key
-    local value = case_94_.value
+  local case_95_ = collection(type0)
+  if ((_G.type(case_95_) == "table") and (case_95_.kind == "map") and (nil ~= case_95_.key) and (nil ~= case_95_.value)) then
+    local key = case_95_.key
+    local value = case_95_.value
     local k, ktype = deref("e.key_ptr.*", key)
     local v, vtype = deref("e.value_ptr.*", value)
     return {"try w.writeAll(\"{ \");", "{", ("    var it = " .. expr0 .. ".iterator();"), "    var i: usize = 0;", "    while (it.next()) |e| : (i += 1) {", "        if (i != 0) try w.writeAll(\", \");", ("        try w.print(\"{" .. spec(ktype, self_name) .. "}: {" .. spec(vtype, self_name) .. "}\", .{ " .. k .. ", " .. v .. " });"), "    }", "}", "try w.writeAll(\" }\");"}
-  elseif ((_G.type(case_94_) == "table") and (case_94_.kind == "list") and (case_94_.elem == "u8")) then
+  elseif ((_G.type(case_95_) == "table") and (case_95_.kind == "list") and (case_95_.elem == "u8")) then
     return {("try w.print(\"{s}\", .{" .. expr0 .. ".items});")}
-  elseif ((_G.type(case_94_) == "table") and (nil ~= case_94_.kind) and (nil ~= case_94_.elem)) then
-    local kind = case_94_.kind
-    local elem = case_94_.elem
+  elseif ((_G.type(case_95_) == "table") and (nil ~= case_95_.kind) and (nil ~= case_95_.elem)) then
+    local kind = case_95_.kind
+    local elem = case_95_.elem
     local item, itype = deref("item", elem)
-    local _95_
+    local _96_
     if (kind == "list") then
-      _95_ = ".items"
+      _96_ = ".items"
     else
-      _95_ = ""
+      _96_ = ""
     end
-    return {"try w.writeAll(\"[\");", ("for (" .. expr0 .. _95_ .. ", 0..) |item, i| {"), "    if (i != 0) try w.writeAll(\", \");", ("    try w.print(\"{" .. spec(itype, self_name) .. "}\", .{" .. item .. "});"), "}", "try w.writeAll(\"]\");"}
+    return {"try w.writeAll(\"[\");", ("for (" .. expr0 .. _96_ .. ", 0..) |item, i| {"), "    if (i != 0) try w.writeAll(\", \");", ("    try w.print(\"{" .. spec(itype, self_name) .. "}\", .{" .. item .. "});"), "}", "try w.writeAll(\"]\");"}
   else
-    local _ = case_94_
+    local _ = case_95_
     if inner then
-      local function _97_(_241, _242)
+      local function _98_(_241, _242)
         return format_value(_241, _242, self_name)
       end
-      return unwrap(expr0, inner, _97_, "try w.writeAll(\"null\");")
+      return unwrap(expr0, inner, _98_, "try w.writeAll(\"null\");")
     else
       return {("try w.print(\"{" .. spec(type0, self_name) .. "}\", .{" .. expr0 .. "});")}
     end
@@ -829,18 +852,18 @@ end
 local function json_value(expr, type)
   local expr0, type0 = deref(expr, type)
   local inner = optional_collection(type0)
-  local case_100_ = collection(type0)
-  if ((_G.type(case_100_) == "table") and (case_100_.kind == "map") and (nil ~= case_100_.key)) then
-    local key = case_100_.key
+  local case_101_ = collection(type0)
+  if ((_G.type(case_101_) == "table") and (case_101_.kind == "map") and (nil ~= case_101_.key)) then
+    local key = case_101_.key
     if (spec(key) == "s") then
       return {"{", "    try jws.beginObject();", ("    var it = " .. expr0 .. ".iterator();"), "    while (it.next()) |e| {", "        try jws.objectField(e.key_ptr.*);", "        try jws.write(e.value_ptr.*);", "    }", "    try jws.endObject();", "}"}
     else
       return {"{", "    try jws.beginArray();", ("    var it = " .. expr0 .. ".iterator();"), "    while (it.next()) |e| {", "        try jws.beginArray();", "        try jws.write(e.key_ptr.*);", "        try jws.write(e.value_ptr.*);", "        try jws.endArray();", "    }", "    try jws.endArray();", "}"}
     end
-  elseif ((_G.type(case_100_) == "table") and (case_100_.kind == "list")) then
+  elseif ((_G.type(case_101_) == "table") and (case_101_.kind == "list")) then
     return {("try jws.write(" .. expr0 .. ".items);")}
   else
-    local _ = case_100_
+    local _ = case_101_
     if inner then
       return unwrap(expr0, inner, json_value, "try jws.write(null);")
     else
@@ -851,15 +874,15 @@ end
 local function wrap_value(before, lines, after)
   local out = vim.list_slice(lines)
   local write
-  local function _104_(_241)
+  local function _105_(_241)
     return ("try w.writeAll(\"" .. _241 .. "\");")
   end
-  write = _104_
+  write = _105_
   local written
-  local function _105_(_241)
+  local function _106_(_241)
     return _241:match("^try w%.writeAll%(\"(.*)\"%);$")
   end
-  written = _105_
+  written = _106_
   local first = written(out[1])
   local last = written(out[#out])
   if first then
@@ -897,10 +920,10 @@ end
 local function merge_writes(lines)
   local out = {}
   local escape
-  local function _109_(_241)
+  local function _110_(_241)
     return (_241:gsub("{", "{{"):gsub("}", "}}"))
   end
-  escape = _109_
+  escape = _110_
   for _, line in ipairs(lines) do
     local prev = out[#out]
     local pi, pw
@@ -989,8 +1012,8 @@ local function format_struct(name, fields)
   do
     local tbl_26_ = {}
     local i_27_ = 0
-    for _, _117_ in ipairs(exprs) do
-      local expr = _117_[1]
+    for _, _118_ in ipairs(exprs) do
+      local expr = _118_[1]
       local val_28_ = expr
       if (nil ~= val_28_) then
         i_27_ = (i_27_ + 1)
@@ -1007,13 +1030,13 @@ local function format_struct(name, fields)
     local lines = {("try w.writeAll(\"" .. (name or "") .. "{ \");")}
     for i, f in ipairs(shown) do
       local label
-      local _119_
+      local _120_
       if (i == 1) then
-        _119_ = ""
+        _120_ = ""
       else
-        _119_ = ", "
+        _120_ = ", "
       end
-      label = (_119_ .. "." .. f.name .. " = ")
+      label = (_120_ .. "." .. f.name .. " = ")
       if complex_3f(f.type) then
         vim.list_extend(lines, wrap_value(label, format_value(("self." .. f.name), f.type, name), ""))
       else
@@ -1105,13 +1128,13 @@ local function json_body(kind, node, _, fields)
 end
 local function method_lines(signature, body, uses_self, indent)
   local lines
-  local _130_
+  local _131_
   if uses_self then
-    _130_ = signature
+    _131_ = signature
   else
-    _130_ = signature:gsub("self: ", "_: ", 1)
+    _131_ = signature:gsub("self: ", "_: ", 1)
   end
-  lines = {(indent .. "pub fn " .. _130_ .. " {")}
+  lines = {(indent .. "pub fn " .. _131_ .. " {")}
   for _, line in ipairs(body) do
     table.insert(lines, (indent .. "    " .. line))
   end
@@ -1164,13 +1187,13 @@ local function insert_method(node, lines)
   local cr, cc = close:start()
   local indent = line_indent(node:start())
   local text
-  local _136_
+  local _137_
   if (last:type() == "{") then
-    _136_ = "\n"
+    _137_ = "\n"
   else
-    _136_ = "\n\n"
+    _137_ = "\n\n"
   end
-  text = (_136_ .. table.concat(lines, "\n") .. "\n" .. indent)
+  text = (_137_ .. table.concat(lines, "\n") .. "\n" .. indent)
   vim.api.nvim_buf_set_text(0, er, ec, cr, cc, vim.split(text, "\n"))
   if (last_code:type() == "container_field") then
     local fr, fc = last_code:end_()
@@ -1184,15 +1207,15 @@ local function untagged_3f(kind, node)
   return ((kind == "union") and not text_of(node):match("^[^{]*%("))
 end
 local function tuple_3f(kind, fields)
-  local and_139_ = (kind == "struct")
-  if and_139_ then
+  local and_140_ = (kind == "struct")
+  if and_140_ then
     local any = false
     for _, f in ipairs(fields) do
       any = (any or not f.type)
     end
-    and_139_ = any
+    and_140_ = any
   end
-  return and_139_
+  return and_140_
 end
 local function generates_3f(node)
   local kind = containers[node:type()]
@@ -1202,18 +1225,18 @@ local function gen_method(node, method)
   local kind = containers[node:type()]
   local fields = container_fields(node)
   local uses_self
-  local or_140_ = (kind ~= "struct")
-  if not or_140_ then
+  local or_141_ = (kind ~= "struct")
+  if not or_141_ then
     local any = false
     for _, f in ipairs(fields) do
       any = (any or not no_value_3f(f))
     end
-    or_140_ = any
+    or_141_ = any
   end
-  uses_self = or_140_
-  local _let_141_ = methods[method]
-  local signature = _let_141_.signature
-  local body = _let_141_.body
+  uses_self = or_141_
+  local _let_142_ = methods[method]
+  local signature = _let_142_.signature
+  local body = _let_142_.body
   local existing = container_method(node, method)
   local indent = (line_indent(node:start()) .. "    ")
   local lines = method_lines(signature, body(kind, node, container_name(node), fields), uses_self, indent)
@@ -1297,21 +1320,1117 @@ local function zig_cascade_method(method)
     marks = tbl_26_
   end
   for _, mark in ipairs(marks) do
-    local _let_149_ = vim.api.nvim_buf_get_extmark_by_id(0, cascade_ns, mark, {})
-    local row = _let_149_[1]
-    local col = _let_149_[2]
+    local _let_150_ = vim.api.nvim_buf_get_extmark_by_id(0, cascade_ns, mark, {})
+    local row = _let_150_[1]
+    local col = _let_150_[2]
     local parser = vim.treesitter.get_parser(0, "zig")
     parser:parse()
     gen_method(container_at(parser:named_node_for_range({row, col, row, col})), method)
   end
   vim.api.nvim_buf_clear_namespace(0, cascade_ns, 0, -1)
-  local _150_
+  local _151_
   if (1 == #marks) then
-    _150_ = ""
+    _151_ = ""
   else
-    _150_ = "s"
+    _151_ = "s"
   end
-  return vim.notify((method .. " on " .. #marks .. " type" .. _150_))
+  return vim.notify((method .. " on " .. #marks .. " type" .. _151_))
+end
+local function allocator_3f(type)
+  return ((type == "std.mem.Allocator") or (type == "mem.Allocator"))
+end
+local function allocator_text_3f(text)
+  return (text:match("Allocator$") and (allocator_3f(text) or allocator_3f(resolve(text))))
+end
+local function owner(type)
+  local name = (type:match("^([%w_%.]+)%(") or type)
+  local value = (not vim.startswith(name, "std.") and name:match("%u%w*$") and decl_value(name))
+  if (value and containers[value:type()]) then
+    return nil
+  elseif (name:match("Managed$") or (name == "std.BufMap") or (name == "std.BufSet") or (name:match("HashMap$") and not name:match("ArrayHashMap$")) or name:match("ArenaAllocator$") or name:match("DynamicBitSet$")) then
+    return "managed"
+  elseif (name:match("ArrayList%w*$") or name:match("array_list%.%w+$") or name:match("HashMap%w*$") or name:match("hash_map%.%w+$") or name:match("Deque$") or name:match("Dequeue$") or name:match("PriorityQueue$") or name:match("DynamicBitSetUnmanaged$")) then
+    return "unmanaged"
+  else
+    return nil
+  end
+end
+local function owner_init(type, alloc)
+  local name = (type:match("^([%w_%.]+)%(") or type)
+  local case_154_ = owner(type)
+  if (case_154_ == "unmanaged") then
+    if name:match("DynamicBitSetUnmanaged$") then
+      return ".{}"
+    else
+      return ".empty"
+    end
+  elseif (case_154_ == "managed") then
+    if not name:match("DynamicBitSet$") then
+      return (".init(" .. alloc .. ")")
+    else
+      return nil
+    end
+  else
+    return nil
+  end
+end
+local function list_elem(type)
+  local list = (not type:match("MultiArrayList%(") and collection(type))
+  if (list and (list.kind == "list")) then
+    return list.elem
+  else
+    return nil
+  end
+end
+local function deinit_of(type)
+  local value = (type:match("^[%w_%.]+$") and decl_value(type))
+  return (value and containers[value:type()] and container_method(value, "deinit"))
+end
+local function allocator_field(fields)
+  local found = nil
+  for _, f in ipairs(fields) do
+    found = (found or (f.type and allocator_3f(f.type) and f.name))
+  end
+  return found
+end
+local function deinit_args(fn_node, alloc)
+  local params = child_of_type(fn_node, "parameters")
+  local args = {}
+  local missing = nil
+  local needs = false
+  for i = 1, (params:named_child_count() - 1) do
+    local p = params:named_child(i)
+    local type = field(p, "type")
+    if (type and allocator_text_3f(text_of(type))) then
+      needs = true
+      table.insert(args, alloc)
+    else
+      missing = (missing or text_of(field(p, "name")))
+    end
+  end
+  return table.concat(args, ", "), missing, needs
+end
+local function wrap_free(head, item, spelled, body)
+  local notes
+  do
+    local tbl_26_ = {}
+    local i_27_ = 0
+    for _, l in ipairs(body) do
+      local val_28_
+      if l:match("^//") then
+        val_28_ = (l:gsub(("TODO: " .. item .. "%."), ("TODO: " .. spelled .. ".")))
+      else
+        val_28_ = nil
+      end
+      if (nil ~= val_28_) then
+        i_27_ = (i_27_ + 1)
+        tbl_26_[i_27_] = val_28_
+      else
+      end
+    end
+    notes = tbl_26_
+  end
+  local code
+  do
+    local tbl_26_ = {}
+    local i_27_ = 0
+    for _, l in ipairs(body) do
+      local val_28_
+      if not l:match("^//") then
+        val_28_ = l
+      else
+        val_28_ = nil
+      end
+      if (nil ~= val_28_) then
+        i_27_ = (i_27_ + 1)
+        tbl_26_[i_27_] = val_28_
+      else
+      end
+    end
+    code = tbl_26_
+  end
+  if (1 == #code) then
+    table.insert(notes, (head .. " " .. code[1]))
+  elseif (1 < #code) then
+    table.insert(notes, (head .. " {"))
+    vim.list_extend(notes, indent_lines(code))
+    table.insert(notes, "}")
+  else
+  end
+  return notes
+end
+local function pick_name(taken, names)
+  local name
+  do
+    local found = nil
+    for _, n in ipairs(names) do
+      local or_165_ = found
+      if not or_165_ then
+        if not taken[n] then
+          or_165_ = n
+        else
+          or_165_ = nil
+        end
+      end
+      found = or_165_
+    end
+    name = found
+  end
+  taken[name] = true
+  return name
+end
+local function free_lines(expr, type, alloc, taken)
+  local inner = type:match("^%?(.+)$")
+  local own = deinit_of(type)
+  local elem = list_elem(type)
+  local item
+  local function _167_()
+    return pick_name(taken, {"v", "item", "v2", "v3", "v4", "v5"})
+  end
+  item = _167_
+  local lines = {}
+  if inner then
+    local v = item()
+    vim.list_extend(lines, wrap_free(("if (" .. expr .. ") |*" .. v .. "|"), v, (expr .. ".?"), free_lines(v, inner, alloc, taken)))
+  elseif pointee(type) then
+  elseif own then
+    local args, missing = deinit_args(own, alloc)
+    local function _168_()
+      if missing then
+        return ("// TODO: " .. expr .. ".deinit needs " .. missing)
+      else
+        return (expr .. ".deinit(" .. args .. ");")
+      end
+    end
+    table.insert(lines, _168_())
+  elseif owner(type) then
+    if (elem and (elem:match("^%[%]") or elem:match("^%[:"))) then
+      local s = pick_name(taken, {"s", "str", "s2"})
+      table.insert(lines, ("for (" .. expr .. ".items) |" .. s .. "| " .. alloc .. ".free(" .. s .. ");"))
+    elseif elem then
+      local v = item()
+      vim.list_extend(lines, wrap_free(("for (" .. expr .. ".items) |*" .. v .. "|"), v, (expr .. ".items[i]"), free_lines(v, elem, alloc, taken)))
+    else
+    end
+    local _170_
+    if (owner(type) == "managed") then
+      _170_ = ""
+    else
+      _170_ = alloc
+    end
+    table.insert(lines, (expr .. ".deinit(" .. _170_ .. ");"))
+  else
+  end
+  return lines
+end
+local function word_3f(line, name)
+  return line:find(("%f[%w_]" .. name .. "%f[^%w_]"))
+end
+local primitives = {type = true, void = true, bool = true, anytype = true, anyerror = true, anyopaque = true, anyframe = true, noreturn = true, usize = true, isize = true, comptime_int = true, comptime_float = true, ["true"] = true, ["false"] = true, null = true, undefined = true}
+local function primitive_3f(name)
+  return (primitives[name] or name:match("^[iuf]%d+$") or name:match("^c_%l+$"))
+end
+local function scope_names(node)
+  local out = {}
+  local n = node
+  while n do
+    for child in n:iter_children() do
+      local name
+      do
+        local case_173_ = child:type()
+        if (case_173_ == "function_declaration") then
+          name = field(child, "name")
+        elseif (case_173_ == "variable_declaration") then
+          name = child:named_child(0)
+        else
+          name = nil
+        end
+      end
+      if name then
+        out[text_of(name)] = true
+      else
+      end
+    end
+    if (n:type() == "function_declaration") then
+      for p in child_of_type(n, "parameters"):iter_children() do
+        local name = ((p:type() == "parameter") and field(p, "name"))
+        if name then
+          out[text_of(name)] = true
+        else
+        end
+      end
+    else
+    end
+    n = n:parent()
+  end
+  return out
+end
+local function free_name(taken, name)
+  local n = name
+  while (taken[n] or primitive_3f(n)) do
+    if vim.endswith(n, "\"") then
+      n = (n:sub(1, -2) .. "_\"")
+    else
+      n = (n .. "_")
+    end
+  end
+  taken[n] = true
+  return n
+end
+local function gen_init(node)
+  local fields
+  do
+    local tbl_26_ = {}
+    local i_27_ = 0
+    for _, f in ipairs(container_fields(node)) do
+      local val_28_
+      if not f.default then
+        val_28_ = f
+      else
+        val_28_ = nil
+      end
+      if (nil ~= val_28_) then
+        i_27_ = (i_27_ + 1)
+        tbl_26_[i_27_] = val_28_
+      else
+      end
+    end
+    fields = tbl_26_
+  end
+  local taken = scope_names(node)
+  local alloc_field = allocator_field(fields)
+  local gpa
+  local and_181_ = not alloc_field
+  if and_181_ then
+    local any = false
+    for _, f in ipairs(fields) do
+      any = (any or ((owner(f.type) == "managed") and owner_init(f.type, "") and true))
+    end
+    and_181_ = any
+  end
+  gpa = (and_181_ and free_name(taken, "gpa"))
+  local names
+  do
+    local tbl_21_ = {}
+    for _, f in ipairs(fields) do
+      local k_22_, v_23_
+      if not owner_init(f.type, "") then
+        k_22_, v_23_ = f.name, free_name(taken, f.name)
+      else
+        k_22_, v_23_ = nil
+      end
+      if ((k_22_ ~= nil) and (v_23_ ~= nil)) then
+        tbl_21_[k_22_] = v_23_
+      else
+      end
+    end
+    names = tbl_21_
+  end
+  local alloc = (gpa or names[alloc_field])
+  local params
+  if gpa then
+    params = {(gpa .. ": std.mem.Allocator")}
+  else
+    params = {}
+  end
+  local inits = {}
+  for _, f in ipairs(fields) do
+    local case_185_ = owner_init(f.type, alloc)
+    if (nil ~= case_185_) then
+      local value = case_185_
+      table.insert(inits, ("." .. f.name .. " = " .. value))
+    else
+      local _0 = case_185_
+      local name = names[f.name]
+      table.insert(params, (name .. ": " .. f.text))
+      table.insert(inits, ("." .. f.name .. " = " .. name))
+    end
+  end
+  local body
+  if (0 == #inits) then
+    body = {"return .{};"}
+  elseif (#inits > 3) then
+    local tmp_9_ = {"return .{"}
+    local function _187_()
+      local tbl_26_ = {}
+      local i_27_ = 0
+      for _, i in ipairs(inits) do
+        local val_28_ = ("    " .. i .. ",")
+        if (nil ~= val_28_) then
+          i_27_ = (i_27_ + 1)
+          tbl_26_[i_27_] = val_28_
+        else
+        end
+      end
+      return tbl_26_
+    end
+    vim.list_extend(tmp_9_, _187_())
+    table.insert(tmp_9_, "};")
+    body = tmp_9_
+  else
+    body = {("return .{ " .. table.concat(inits, ", ") .. " };")}
+  end
+  return insert_method(node, method_lines(("init(" .. table.concat(params, ", ") .. ") @This()"), body, true, (line_indent(node:start()) .. "    ")))
+end
+local function gen_deinit(node)
+  local fields = container_fields(node)
+  local alloc_field = allocator_field(fields)
+  local taken = scope_names(node)
+  local gpa = free_name(taken, "gpa")
+  local alloc
+  if alloc_field then
+    alloc = ("self." .. alloc_field)
+  else
+    alloc = gpa
+  end
+  local body = {}
+  taken["self"] = true
+  for i = #fields, 1, -1 do
+    local f = fields[i]
+    if (f.type and not allocator_3f(f.type)) then
+      vim.list_extend(body, free_lines(("self." .. f.name), f.type, alloc, vim.deepcopy(taken)))
+    else
+    end
+  end
+  table.insert(body, "self.* = undefined;")
+  local uses_gpa
+  local and_192_ = not alloc_field
+  if and_192_ then
+    local any = false
+    for _, line in ipairs(body) do
+      any = (any or (not line:match("^%s*//") and word_3f(line, gpa)))
+    end
+    and_192_ = any
+  end
+  uses_gpa = and_192_
+  local _193_
+  if uses_gpa then
+    _193_ = (", " .. gpa .. ": std.mem.Allocator")
+  else
+    _193_ = ""
+  end
+  return insert_method(node, method_lines(("deinit(self: *@This()" .. _193_ .. ") void"), body, true, (line_indent(node:start()) .. "    ")))
+end
+local function struct_at(node)
+  local found = container_at(node)
+  if (found and (found:type() == "struct_declaration") and generates_3f(found)) then
+    return found
+  else
+    return nil
+  end
+end
+local function zig_gen_struct(gen)
+  local node = struct_at(current_node())
+  if node then
+    return gen(node)
+  else
+    return vim.notify("not in a struct", vim.log.levels.WARN)
+  end
+end
+local function struct_actions(node)
+  local actions = {}
+  if not container_method(node, "init") then
+    local function _197_()
+      return zig_gen_struct(gen_init)
+    end
+    table.insert(actions, {title = "Make_Init", action = _197_})
+  else
+  end
+  if not container_method(node, "deinit") then
+    local function _199_()
+      return zig_gen_struct(gen_deinit)
+    end
+    table.insert(actions, {title = "Make_Deinit", action = _199_})
+  else
+  end
+  return actions
+end
+local function method_3f(fn_node)
+  local parent = fn_node:parent()
+  return (parent and containers[parent:type()] and true)
+end
+local function zig_self(what)
+  local fn_node = current_fn()
+  local params = (fn_node and child_of_type(fn_node, "parameters"))
+  local self = (params and has_self(params))
+  local type = (self and field(self, "type"))
+  if (what == "add") then
+    local prow, pcol = params:start()
+    add_discard(fn_node, "self")
+    local _201_
+    if (0 == params:named_child_count()) then
+      _201_ = ""
+    else
+      _201_ = ", "
+    end
+    return insert_text(prow, (pcol + 1), ("self: *@This()" .. _201_))
+  elseif (what == "remove") then
+    local row, col = field(fn_node, "name"):start()
+    return drop_param(row, col, "self", 0)
+  elseif (what == "pointer") then
+    return replace_node(type, ("*" .. text_of(type)))
+  elseif (what == "value") then
+    return replace_node(type, pointee(text_of(type)))
+  else
+    return nil
+  end
+end
+local function used_3f(node, name)
+  local found = false
+  for child in node:iter_children() do
+    local or_204_ = found
+    if not or_204_ then
+      if ((child:type() == "identifier") and (text_of(child) == name)) then
+        local r = child:start()
+        or_204_ = not vim.api.nvim_buf_get_lines(0, r, (r + 1), false)[1]:match(("^%s*_ = " .. name .. ";%s*$"))
+      else
+        or_204_ = used_3f(child, name)
+      end
+    end
+    found = or_204_
+  end
+  return found
+end
+local function self_actions(fn_node)
+  local self = has_self(child_of_type(fn_node, "parameters"))
+  local type = (self and field(self, "type"))
+  local actions = {}
+  if not self then
+    local function _207_()
+      return zig_self("add")
+    end
+    table.insert(actions, {title = "Add_Self", action = _207_})
+  else
+    if not used_3f(field(fn_node, "body"), "self") then
+      local function _208_()
+        return zig_self("remove")
+      end
+      table.insert(actions, {title = "Remove_Self", action = _208_})
+    else
+    end
+    if (type and (text_of(type) ~= "anytype")) then
+      local function _212_()
+        if pointee(text_of(type)) then
+          local function _210_()
+            return zig_self("value")
+          end
+          return {title = "Self_Value", action = _210_}
+        else
+          local function _211_()
+            return zig_self("pointer")
+          end
+          return {title = "Self_Pointer", action = _211_}
+        end
+      end
+      table.insert(actions, _212_())
+    else
+    end
+  end
+  return actions
+end
+local function self_allocator(fn_node, params)
+  local parent = fn_node:parent()
+  if (has_self(params) and parent and containers[parent:type()]) then
+    local found = nil
+    for child in parent:iter_children() do
+      local or_215_ = found
+      if not or_215_ then
+        local type = field(child, "type")
+        if ((child:type() == "container_field") and type and allocator_text_3f(text_of(type))) then
+          or_215_ = ("self." .. text_of(field(child, "name")))
+        else
+          or_215_ = nil
+        end
+      end
+      found = or_215_
+    end
+    return found
+  else
+    return nil
+  end
+end
+local function local_allocator(decl)
+  local dr = decl:start()
+  local found = nil
+  local n = decl:parent()
+  while (n and not found and (n:type() == "block")) do
+    for child in n:iter_children() do
+      local cr = child:start()
+      local local_3f = (child:type() == "variable_declaration")
+      local type = (local_3f and field(child, "type"))
+      local value = (local_3f and decl_init(child))
+      local text = (value and text_of(value))
+      local and_219_ = local_3f and (cr < dr)
+      if and_219_ then
+        if type then
+          and_219_ = allocator_text_3f(text_of(type))
+        else
+          and_219_ = (text and (text:match("allocator$") or text:match("allocator%s*%(%s*%)$")))
+        end
+      end
+      if and_219_ then
+        found = text_of(child:named_child(0))
+      else
+      end
+    end
+    n = n:parent()
+    while (n and (n:type() ~= "block") and (n:type() ~= "function_declaration") and (n:type() ~= "test_declaration")) do
+      n = n:parent()
+    end
+  end
+  return found
+end
+local function fn_allocator(fn_node, decl)
+  local params = child_of_type(fn_node, "parameters")
+  local param
+  local and_222_ = params
+  if and_222_ then
+    local found = nil
+    for p in params:iter_children() do
+      local or_223_ = found
+      if not or_223_ then
+        local type = ((p:type() == "parameter") and field(p, "type"))
+        local name = (type and text_of(field(p, "name")))
+        if (type and (name ~= "_") and allocator_text_3f(text_of(type))) then
+          or_223_ = name
+        else
+          or_223_ = nil
+        end
+      end
+      found = or_223_
+    end
+    and_222_ = found
+  end
+  param = and_222_
+  return (param or local_allocator(decl) or (params and self_allocator(fn_node, params)) or ((fn_node:type() == "test_declaration") and "std.testing.allocator"))
+end
+local function local_decl(node)
+  local decl
+  if (node and (node:type() == "variable_declaration")) then
+    decl = node
+  else
+    decl = find_ancestor_by_type(node, "variable_declaration")
+  end
+  local parent = (decl and decl:parent())
+  if (parent and (parent:type() == "block")) then
+    return decl
+  else
+    return nil
+  end
+end
+local function deinit_call(decl, fn_node)
+  local name = text_of(decl:named_child(0))
+  local type = field(decl, "type")
+  local value = decl_init(decl)
+  local text
+  if value then
+    text = (text_of(value):gsub("^try%s+", ""))
+  else
+    text = ""
+  end
+  local made_by = (text:match("^(.-)%.init%w*%s*%b()$") or text:match("^(.-)%.empty$"))
+  local type_text
+  local function _229_()
+    if type then
+      return text_of(type)
+    else
+      return (made_by or "")
+    end
+  end
+  type_text = resolve(_229_())
+  local same_file = (type_text:match("^[%w_%.]+$") and decl_value(type_text))
+  local own = deinit_of(type_text)
+  local kind = owner(type_text)
+  local alloc
+  local function _230_()
+    return fn_allocator(fn_node, decl)
+  end
+  alloc = _230_
+  if (made_by and (type_text ~= "") and vim.startswith(text_of(decl), "var")) then
+    if own then
+      local a = alloc()
+      local args, missing, needs = deinit_args(own, a)
+      if (not missing and (a or not needs)) then
+        return (name .. ".deinit(" .. args .. ")")
+      else
+        return nil
+      end
+    elseif same_file then
+      return nil
+    elseif (kind == "managed") then
+      return (name .. ".deinit()")
+    elseif (kind == "unmanaged") then
+      local a = alloc()
+      if a then
+        return (name .. ".deinit(" .. a .. ")")
+      else
+        return nil
+      end
+    else
+      return nil
+    end
+  else
+    return nil
+  end
+end
+local function deferred_3f(decl)
+  local next = decl:next_named_sibling()
+  while (next and (next:type() == "comment")) do
+    next = next:next_named_sibling()
+  end
+  local name = text_of(decl:named_child(0))
+  return (next and vim.startswith((text_of(next):gsub("^err", "")), ("defer " .. name .. ".deinit(")) and true)
+end
+local function scope_at(node)
+  if (node and (node:type() == "function_declaration")) then
+    return node
+  else
+    return (find_ancestor_by_type(node, "function_declaration") or find_ancestor_by_type(node, "test_declaration"))
+  end
+end
+local function zig_add_defer(keyword)
+  local fn_node = scope_at(current_node())
+  local decl = local_decl(current_node())
+  local call = (decl and deinit_call(decl, fn_node))
+  local sr = decl:start()
+  local er = decl:end_()
+  return vim.api.nvim_buf_set_lines(0, (er + 1), (er + 1), false, {(line_indent(sr) .. keyword .. " " .. call .. ";")})
+end
+local function defer_actions(fn_node, node)
+  local decl = local_decl(node)
+  if (decl and deinit_call(decl, fn_node) and not deferred_3f(decl)) then
+    local function _236_()
+      return zig_add_defer("defer")
+    end
+    local function _237_()
+      return zig_add_defer("errdefer")
+    end
+    return {{title = "Add_Defer", action = _236_}, {title = "Add_Errdefer", action = _237_}}
+  else
+    return {}
+  end
+end
+local function switch_at(node)
+  if (node and (node:type() == "switch_expression")) then
+    return node
+  else
+    return find_ancestor_by_type(node, "switch_expression")
+  end
+end
+local function switch_operand(switch)
+  local open = false
+  local found = nil
+  for child in switch:iter_children() do
+    local or_240_ = found
+    if not or_240_ then
+      if (child:type() == "(") then
+        open = true
+        or_240_ = nil
+      elseif (open and child:named()) then
+        or_240_ = child
+      else
+        or_240_ = nil
+      end
+    end
+    found = or_240_
+  end
+  return found
+end
+local function this_container(node)
+  local n = node
+  while (n and not containers[n:type()] and (n:type() ~= "source_file")) do
+    n = n:parent()
+  end
+  return n
+end
+local function lexical_decl(node, name, before)
+  local br
+  if before then
+    br = before:start()
+  else
+    br = math.huge
+  end
+  local n = node
+  local found = nil
+  while (n and not found) do
+    for child in n:iter_children() do
+      if ((child:type() == "variable_declaration") and (text_of(child:named_child(0)) == name) and ((n:type() ~= "block") or (child:start() < br))) then
+        found = child
+      else
+      end
+    end
+    n = n:parent()
+  end
+  return found
+end
+local function this_3f(value)
+  return (value and (text_of(value) == "@This()"))
+end
+local function lookup_type(type, scope, depth)
+  local bare = (pointee(type) or type):gsub("^%?", "")
+  local parts = vim.split(bare, ".", {plain = true})
+  if bare:find("@This()", 1, true) then
+    return this_container(scope)
+  elseif (((depth or 0) > 4) or not bare:match("^[%w_%.]+$")) then
+    return nil
+  else
+    local function follow(decl)
+      local value = (decl and decl_init(decl))
+      if not value then
+        return nil
+      elseif this_3f(value) then
+        return this_container(decl:parent())
+      elseif containers[value:type()] then
+        return value
+      elseif ((value:type() == "identifier") or (value:type() == "field_expression")) then
+        return lookup_type(text_of(value), decl:parent(), ((depth or 0) + 1))
+      else
+        return nil
+      end
+    end
+    local found = follow(lexical_decl(scope, parts[1]))
+    for i = 2, #parts do
+      if not found then break end
+      local function _245_()
+        local hit = nil
+        for child in found:iter_children() do
+          local or_246_ = hit
+          if not or_246_ then
+            if ((child:type() == "variable_declaration") and (text_of(child:named_child(0)) == parts[i])) then
+              or_246_ = child
+            else
+              or_246_ = nil
+            end
+          end
+          hit = or_246_
+        end
+        return hit
+      end
+      found = follow(_245_())
+    end
+    return found
+  end
+end
+local function local_type(fn_node, name, at)
+  local params = child_of_type(fn_node, "parameters")
+  local i = (params and param_index(params, name))
+  local decl = (not i and lexical_decl(at:parent(), name, at))
+  local mine = (decl and vim.treesitter.is_ancestor(fn_node, decl))
+  local type
+  if i then
+    type = field(params:named_child(i), "type")
+  elseif mine then
+    type = field(decl, "type")
+  else
+    type = nil
+  end
+  return (type and text_of(type))
+end
+local function type_container(type, scope)
+  local value
+  local or_250_ = lookup_type(type, scope)
+  if not or_250_ then
+    local bare = (pointee(type) or type):gsub("^%?", "")
+    or_250_ = (bare:match("^[%w_%.]+$") and decl_value(resolve(bare)))
+  end
+  value = or_250_
+  return (value and (containers[value:type()] or (value:type() == "source_file")) and value)
+end
+local function operand_container(fn_node, operand)
+  local parts = vim.split((text_of(operand):gsub("%.%*$", "")), ".", {plain = true})
+  local head = local_type(fn_node, parts[1], operand)
+  local type = head
+  local found = (head and type_container(head, fn_node))
+  for i = 2, #parts do
+    if not found then break end
+    local f
+    do
+      local hit = nil
+      for _, f0 in ipairs(container_fields(found)) do
+        local or_252_ = hit
+        if not or_252_ then
+          if (f0.name == parts[i]) then
+            or_252_ = f0
+          else
+            or_252_ = nil
+          end
+        end
+        hit = or_252_
+      end
+      f = hit
+    end
+    type = (f and f.text)
+    found = (f and f.text and type_container(f.text, found))
+  end
+  return found, type
+end
+local function plain_type_3f(type)
+  local bare = (pointee(type) or type):gsub("^%?", "")
+  return (primitive_3f(bare) or bare:match("^%[") or bare:match("^error[{.]") or (bare == "anyerror"))
+end
+local function switch_tags(switch)
+  local tags = {}
+  local other = false
+  for prong in switch:iter_children() do
+    if (prong:type() == "switch_case") then
+      if text_of(prong):match("^[%w%s]*else%s*=>") then
+        other = true
+      elseif text_of(prong):match("^_%s*=>") then
+        other = true
+      else
+        for item in prong:iter_children() do
+          if (item:type() == "=>") then break end
+          if (item:type() == "field_expression") then
+            tags[text_of(field(item, "member"))] = true
+          else
+          end
+        end
+      end
+    else
+    end
+  end
+  return tags, other
+end
+local function missing_tags(switch, container)
+  local kind = containers[container:type()]
+  local tags = switch_tags(switch)
+  if ((kind == "enum") or ((kind == "union") and not untagged_3f(kind, container))) then
+    local tbl_26_ = {}
+    local i_27_ = 0
+    for _, f in ipairs(container_fields(container)) do
+      local val_28_
+      if not tags[f.name] then
+        val_28_ = f
+      else
+        val_28_ = nil
+      end
+      if (nil ~= val_28_) then
+        i_27_ = (i_27_ + 1)
+        tbl_26_[i_27_] = val_28_
+      else
+      end
+    end
+    return tbl_26_
+  else
+    return nil
+  end
+end
+local function type_definition(client, row, col)
+  local line = vim.api.nvim_buf_get_lines(0, row, (row + 1), false)[1]
+  local req = {textDocument = vim.lsp.util.make_text_document_params(0), position = {line = row, character = vim.str_utfindex(line, client.offset_encoding, col, false)}}
+  local ask
+  local function _260_()
+    local res = client:request_sync("textDocument/typeDefinition", req, 2000, 0)
+    local case_261_ = (res and res.result)
+    if ((_G.type(case_261_) == "table") and (nil ~= case_261_.uri)) then
+      local uri = case_261_.uri
+      local one = case_261_
+      return one
+    elseif (nil ~= case_261_) then
+      local list = case_261_
+      return list[1]
+    else
+      return nil
+    end
+  end
+  ask = _260_
+  local loc = nil
+  for i = 1, 3 do
+    if loc then break end
+    if (i > 1) then
+      vim.wait(200)
+    else
+    end
+    loc = ask()
+  end
+  return loc
+end
+local function zls_container(operand)
+  local row, col = operand:end_()
+  local client = vim.lsp.get_clients({bufnr = 0, name = "zls"})[1]
+  local loc = (client and type_definition(client, row, (col - 1)))
+  local target = (loc and (loc.targetSelectionRange or loc.range))
+  if (target and ((loc.targetUri or loc.uri) == vim.uri_from_bufnr(0))) then
+    local r = target.start.line
+    local text = vim.api.nvim_buf_get_lines(0, r, (r + 1), false)[1]
+    local c = vim.str_byteindex(text, client.offset_encoding, target.start.character, false)
+    local parser = vim.treesitter.get_parser(0, "zig")
+    local at = parser:named_node_for_range({r, c, r, c})
+    local decl = (at and at:parent())
+    local node = container_at(at)
+    if (decl and (decl:type() == "variable_declaration") and this_3f(decl_init(decl))) then
+      return this_container(decl:parent())
+    elseif node then
+      local nr, nc = node:start()
+      if ((nr == r) and (nc == c)) then
+        return node
+      else
+        return nil
+      end
+    else
+      return nil
+    end
+  else
+    return nil
+  end
+end
+local function value_switch_3f(node)
+  local parent = node:parent()
+  local t = (parent and parent:type())
+  if ((t == "block") or (t == "if_statement") or (t == "for_statement") or (t == "while_statement") or (t == "labeled_statement") or (t == "expression_statement") or (t == "defer_statement") or (t == "errdefer_statement")) then
+    return false
+  elseif (t == "switch_case") then
+    return value_switch_3f(parent:parent())
+  else
+    return true
+  end
+end
+local function capture_name(switch, fn_node)
+  local taken = scope_names(switch)
+  local function walk(node)
+    for child, name in node:iter_children() do
+      if (name == "member") then
+      elseif (child:type() == "identifier") then
+        taken[text_of(child)] = true
+      else
+        walk(child)
+      end
+    end
+    return nil
+  end
+  walk(fn_node)
+  local found = nil
+  for _, n in ipairs({"v", "payload", "v2", "v3", "v4", "v5"}) do
+    local or_269_ = found
+    if not or_269_ then
+      if not taken[n] then
+        or_269_ = n
+      else
+        or_269_ = nil
+      end
+    end
+    found = or_269_
+  end
+  return found
+end
+local function prong_lines(f, value_3f, capture)
+  local tag = ("." .. f.name .. " => ")
+  if value_3f then
+    return {(tag .. "@panic(\"todo\"),")}
+  elseif no_value_3f(f) then
+    return {(tag .. "{},")}
+  else
+    return {(tag .. "|" .. capture .. "| {"), ("    _ = " .. capture .. ";"), "},"}
+  end
+end
+local function zig_fill_switch()
+  local fn_node = scope_at(current_node())
+  local switch = switch_at(current_node())
+  local operand = (switch and switch_operand(switch))
+  local container = (operand and (operand_container(fn_node, operand) or zls_container(operand)))
+  local missing = (container and missing_tags(switch, container))
+  if not switch then
+    return vim.notify("not in a switch", vim.log.levels.WARN)
+  elseif not container then
+    return vim.notify(("no union or enum in this file for " .. text_of(operand)), vim.log.levels.WARN)
+  elseif not missing then
+    return vim.notify("not a tagged union or enum", vim.log.levels.WARN)
+  elseif (0 == #missing) then
+    return vim.notify("no tags missing")
+  else
+    local open = child_of_type(switch, "{")
+    local close = switch:child((switch:child_count() - 1))
+    local last = close:prev_sibling()
+    local cases
+    do
+      local tbl_26_ = {}
+      local i_27_ = 0
+      for c in switch:iter_children() do
+        local val_28_
+        if (c:type() == "switch_case") then
+          val_28_ = c
+        else
+          val_28_ = nil
+        end
+        if (nil ~= val_28_) then
+          i_27_ = (i_27_ + 1)
+          tbl_26_[i_27_] = val_28_
+        else
+        end
+      end
+      cases = tbl_26_
+    end
+    local last_case = cases[#cases]
+    local indent = (line_indent(switch:start()) .. "    ")
+    local value_3f = value_switch_3f(switch)
+    local capture = capture_name(switch, fn_node)
+    local lines = {}
+    local or_, oc = open:end_()
+    local er, ec = last:end_()
+    local cr, cc = close:start()
+    for _, f in ipairs(missing) do
+      for _0, line in ipairs(prong_lines(f, value_3f, capture)) do
+        table.insert(lines, (indent .. line))
+      end
+    end
+    if nonexhaustive_3f(container) then
+      local _274_
+      if value_3f then
+        _274_ = "@panic(\"todo\"),"
+      else
+        _274_ = "{},"
+      end
+      table.insert(lines, (indent .. "_ => " .. _274_))
+    else
+    end
+    if (or_ == cr) then
+      local old
+      do
+        local tbl_26_ = {}
+        local i_27_ = 0
+        for _, c in ipairs(cases) do
+          local val_28_ = (indent .. text_of(c) .. ",")
+          if (nil ~= val_28_) then
+            i_27_ = (i_27_ + 1)
+            tbl_26_[i_27_] = val_28_
+          else
+          end
+        end
+        old = tbl_26_
+      end
+      return vim.api.nvim_buf_set_text(0, or_, oc, cr, cc, vim.split(("\n" .. table.concat(vim.list_extend(old, lines), "\n") .. "\n" .. indent:sub(5)), "\n"))
+    else
+      vim.api.nvim_buf_set_text(0, er, ec, cr, cc, vim.split(("\n" .. table.concat(lines, "\n") .. "\n" .. indent:sub(5)), "\n"))
+      if (last_case and (last_case:next_sibling():type() ~= ",")) then
+        local lr, lc = last_case:end_()
+        return insert_text(lr, lc, ",")
+      else
+        return nil
+      end
+    end
+  end
+end
+local function switch_actions(fn_node, node)
+  local switch = switch_at(node)
+  local operand = (switch and switch_operand(switch))
+  local _, other
+  if switch then
+    _, other = switch_tags(switch)
+  else
+    _, other = nil, true
+  end
+  local container, type
+  if (not other and operand) then
+    container, type = operand_container(fn_node, operand)
+  else
+    container, type = nil
+  end
+  local missing = (container and missing_tags(switch, container))
+  if (not other and operand and (operand:type() ~= "call_expression") and not (type and not container and plain_type_3f(type)) and (not container or (missing and (0 < #missing)))) then
+    return {{title = "Fill_Switch", action = zig_fill_switch}}
+  else
+    return {}
+  end
 end
 local null_ls = require("null-ls")
 local function node_at(params)
@@ -1342,54 +2461,738 @@ local function fn_actions(fn_node, node)
     actions = {{title = "Add_Errors", action = zig_gen_errs}}
   end
   if call then
-    local _155_
+    local _287_
     if tried_3f(call) then
-      _155_ = "Remove_Try"
+      _287_ = "Remove_Try"
     else
-      _155_ = "Add_Try"
+      _287_ = "Add_Try"
     end
-    table.insert(actions, {title = _155_, action = zig_toggle_try})
+    table.insert(actions, {title = _287_, action = zig_toggle_try})
   else
   end
-  for _, _158_ in ipairs(param_actions) do
-    local label = _158_[1]
-    local name = _158_[2]
-    local type = _158_[3]
-    local _159_
+  for _, _290_ in ipairs(param_actions) do
+    local label = _290_[1]
+    local name = _290_[2]
+    local type = _290_[3]
+    local _291_
     if param_index(params, name) then
-      _159_ = "Remove_"
+      _291_ = "Remove_"
     else
-      _159_ = "Add_"
+      _291_ = "Add_"
     end
-    local function _161_()
+    local function _293_()
       return zig_toggle_param(name, type)
     end
-    table.insert(actions, {title = (_159_ .. label), action = _161_})
+    table.insert(actions, {title = (_291_ .. label), action = _293_})
   end
-  return actions
+  if method_3f(fn_node) then
+    vim.list_extend(actions, self_actions(fn_node))
+  else
+  end
+  vim.list_extend(actions, defer_actions(fn_node, node))
+  return vim.list_extend(actions, switch_actions(fn_node, node))
 end
 local function method_actions(container)
   local actions = {}
-  for _, _162_ in ipairs({{"format", "Format"}, {"jsonStringify", "JsonStringify"}}) do
-    local method = _162_[1]
-    local label = _162_[2]
-    local _163_
+  for _, _295_ in ipairs({{"format", "Format"}, {"jsonStringify", "JsonStringify"}}) do
+    local method = _295_[1]
+    local label = _295_[2]
+    local _296_
     if container_method(container, method) then
-      _163_ = "Update_"
+      _296_ = "Update_"
     else
-      _163_ = "Make_"
+      _296_ = "Make_"
     end
-    local function _165_()
+    local function _298_()
       return zig_gen_method(method)
     end
-    table.insert(actions, {title = (_163_ .. label), action = _165_})
+    table.insert(actions, {title = (_296_ .. label), action = _298_})
     if (#cascade(container, method) > 1) then
-      local function _166_()
+      local function _299_()
         return zig_cascade_method(method)
       end
-      table.insert(actions, {title = ("Cascade_" .. label), action = _166_})
+      table.insert(actions, {title = ("Cascade_" .. label), action = _299_})
     else
     end
+  end
+  return actions
+end
+local function decl_3f(node)
+  return ((node:type() == "function_declaration") or (node:type() == "variable_declaration"))
+end
+local function member_decl_3f(node)
+  local parent = node:parent()
+  return (decl_3f(node) and parent and ((parent:type() == "source_file") or containers[parent:type()]) and true)
+end
+local function decl_name(decl)
+  if (decl:type() == "function_declaration") then
+    return field(decl, "name")
+  else
+    return decl:named_child(0)
+  end
+end
+local function pub_3f(decl, src)
+  return vim.startswith(vim.treesitter.get_node_text(decl, (src or 0)), "pub ")
+end
+local function pub_decl_at(node)
+  local n = node
+  local found = nil
+  while (n and not found) do
+    if member_decl_3f(n) then
+      found = n
+    elseif ((n ~= node) and containers[n:type()]) then
+      n = nil
+    else
+      n = n:parent()
+    end
+  end
+  return found
+end
+local function private_decls(container, src)
+  local out = {}
+  local function walk(node)
+    for child in node:iter_children() do
+      if decl_3f(child) then
+        if not pub_3f(child, src) then
+          table.insert(out, child)
+        else
+        end
+        local value = decl_init(child)
+        if (value and containers[value:type()]) then
+          walk(value)
+        else
+        end
+      else
+      end
+    end
+    return nil
+  end
+  walk(container)
+  return out
+end
+local function add_pubs(buf, decls)
+  local starts
+  do
+    local tbl_26_ = {}
+    local i_27_ = 0
+    for _, d in ipairs(decls) do
+      local val_28_ = {d:start()}
+      if (nil ~= val_28_) then
+        i_27_ = (i_27_ + 1)
+        tbl_26_[i_27_] = val_28_
+      else
+      end
+    end
+    starts = tbl_26_
+  end
+  local function _307_(a, b)
+    return ((a[1] > b[1]) or ((a[1] == b[1]) and (a[2] > b[2])))
+  end
+  table.sort(starts, _307_)
+  for _, _308_ in ipairs(starts) do
+    local r = _308_[1]
+    local c = _308_[2]
+    vim.api.nvim_buf_set_text(buf, r, c, r, c, {"pub "})
+  end
+  return nil
+end
+local function references(decl, retry)
+  local name = decl_name(decl)
+  local row, col = name:start()
+  local line = vim.api.nvim_buf_get_lines(0, row, (row + 1), false)[1]
+  local uri = vim.uri_from_bufnr(0)
+  local found = {}
+  for _, client in ipairs(vim.lsp.get_clients({bufnr = 0, name = "zls"})) do
+    local req = {textDocument = vim.lsp.util.make_text_document_params(0), position = {line = row, character = vim.str_utfindex(line, client.offset_encoding, col, false)}, context = {includeDeclaration = false}}
+    local ask
+    local function _309_()
+      local res = client:request_sync("textDocument/references", req, 2000, 0)
+      return ((res and res.result) or {})
+    end
+    ask = _309_
+    local first = ask()
+    local refs
+    local and_310_ = retry
+    if and_310_ then
+      local function _311_(_241)
+        return (_241.uri == uri)
+      end
+      and_310_ = vim.iter(first):all(_311_)
+    end
+    if and_310_ then
+      vim.wait(300)
+      refs = ask()
+    else
+      refs = first
+    end
+    for _0, loc in ipairs(refs) do
+      table.insert(found, {uri = loc.uri, line = loc.range.start.line})
+    end
+  end
+  return found
+end
+local function project_files(file)
+  local root = (vim.fs.root(file, "build.zig") or vim.fs.dirname(file))
+  local skip
+  local function _313_(_241)
+    local base = vim.fs.basename(_241)
+    return not ((base == ".zig-cache") or (base == "zig-out") or vim.startswith(base, "."))
+  end
+  skip = _313_
+  local tbl_26_ = {}
+  local i_27_ = 0
+  for name, kind in vim.fs.dir(root, {depth = 20, skip = skip}) do
+    local val_28_
+    do
+      local path = vim.fs.joinpath(root, name)
+      if ((kind == "file") and vim.endswith(name, ".zig") and (path ~= file)) then
+        val_28_ = path
+      else
+        val_28_ = nil
+      end
+    end
+    if (nil ~= val_28_) then
+      i_27_ = (i_27_ + 1)
+      tbl_26_[i_27_] = val_28_
+    else
+    end
+  end
+  return tbl_26_
+end
+local function member_names_of(node, src, out)
+  for child, fname in node:iter_children() do
+    if (fname == "member") then
+      out[vim.treesitter.get_node_text(child, src)] = true
+    else
+      member_names_of(child, src, out)
+    end
+  end
+  return out
+end
+local function used_outside(file)
+  local file0 = vim.fs.normalize(file)
+  local out = {}
+  for _, path in ipairs(project_files(file0)) do
+    local fd = io.open(path)
+    local text = (fd and fd:read("*a"))
+    if fd then
+      fd:close()
+    else
+    end
+    local and_318_ = text
+    if and_318_ then
+      local hit = false
+      for rel in text:gmatch("@import%s*%(%s*\"([^\"]+)\"") do
+        hit = (hit or (file0 == vim.fs.normalize(vim.fs.joinpath(vim.fs.dirname(path), rel))))
+      end
+      and_318_ = hit
+    end
+    if and_318_ then
+      local root = vim.treesitter.get_string_parser(text, "zig"):parse()[1]:root()
+      for name in pairs(member_names_of(root, text, {})) do
+        if not out[name] then
+          out[name] = path
+        else
+        end
+      end
+    else
+    end
+  end
+  return out
+end
+local function zig_add_pub()
+  local decl = pub_decl_at(current_node())
+  if decl then
+    return add_pubs(0, {decl})
+  else
+    return nil
+  end
+end
+local std_hooks = {format = true, jsonStringify = true, jsonParse = true, main = true, std_options = true, panic = true}
+local function zig_remove_pub()
+  local decl = pub_decl_at(current_node())
+  local name = (decl and text_of(decl_name(decl)))
+  local uri = vim.uri_from_bufnr(0)
+  local ref
+  local and_322_ = decl and not std_hooks[name]
+  if and_322_ then
+    local function _323_(_241)
+      return (_241.uri ~= uri)
+    end
+    and_322_ = vim.iter(references(decl, true)):find(_323_)
+  end
+  ref = and_322_
+  local outside
+  local function _324_()
+    return used_outside(vim.api.nvim_buf_get_name(0))[name]
+  end
+  outside = _324_
+  local other
+  if ref then
+    other = vim.uri_to_fname(ref.uri)
+  elseif (decl and not std_hooks[name]) then
+    other = outside()
+  else
+    other = nil
+  end
+  if decl then
+    if std_hooks[name] then
+      return vim.notify(("std looks " .. name .. " up by name, left pub"), vim.log.levels.WARN)
+    elseif other then
+      return vim.notify((name .. " is used in " .. vim.fs.basename(other) .. ", left pub"), vim.log.levels.WARN)
+    else
+      local r, c = decl:start()
+      local len = #text_of(decl):match("^pub%s+")
+      return vim.api.nvim_buf_set_text(0, r, c, r, (c + len), {""})
+    end
+  else
+    return nil
+  end
+end
+local function zig_pub_needed()
+  local container = container_at(current_node())
+  local used = used_outside(vim.api.nvim_buf_get_name(0))
+  local parent = container:parent()
+  local own = ((parent:type() == "variable_declaration") and not pub_3f(parent) and parent)
+  local needed
+  if (own and used[text_of(decl_name(own))]) then
+    needed = {own}
+  else
+    needed = {}
+  end
+  for _, decl in ipairs(private_decls(container)) do
+    if used[text_of(decl_name(decl))] then
+      table.insert(needed, decl)
+    else
+    end
+  end
+  add_pubs(0, needed)
+  return vim.notify(("made " .. #needed .. " pub"))
+end
+local function movable_struct(node)
+  local n = node
+  while (n and n:parent() and (n:parent():type() ~= "source_file")) do
+    n = n:parent()
+  end
+  local value = (n and n:parent() and (n:type() == "variable_declaration") and decl_init(n))
+  if (value and (value:type() == "struct_declaration") and vim.startswith(text_of(value), "struct")) then
+    return n
+  else
+    return nil
+  end
+end
+local function names_used(node, src, out)
+  for child, fname in node:iter_children() do
+    if (child:type() == "identifier") then
+      if not ((fname == "member") or (fname == "name") or ((node:type() == "variable_declaration") and child:equal(node:named_child(0)))) then
+        out[vim.treesitter.get_node_text(child, src)] = true
+      else
+      end
+    else
+      names_used(child, src, out)
+    end
+  end
+  return out
+end
+local function first_name(node, src)
+  local case_333_ = (node and node:type())
+  if (case_333_ == "identifier") then
+    return vim.treesitter.get_node_text(node, src)
+  elseif (case_333_ == "field_expression") then
+    return first_name(field(node, "object"), src)
+  elseif (case_333_ == "call_expression") then
+    return first_name(field(node, "function"), src)
+  else
+    return nil
+  end
+end
+local function member_names(node, src, skip, out)
+  for child, fname in node:iter_children() do
+    if (fname == "member") then
+      if not skip[first_name(field(node, "object"), src)] then
+        out[vim.treesitter.get_node_text(child, src)] = true
+      else
+      end
+    else
+      member_names(child, src, skip, out)
+    end
+  end
+  return out
+end
+local function top_decls(root)
+  local tbl_21_ = {}
+  for child in root:iter_children() do
+    local k_22_, v_23_
+    if member_decl_3f(child) then
+      k_22_, v_23_ = text_of(decl_name(child)), child
+    else
+      k_22_, v_23_ = nil
+    end
+    if ((k_22_ ~= nil) and (v_23_ ~= nil)) then
+      tbl_21_[k_22_] = v_23_
+    else
+    end
+  end
+  return tbl_21_
+end
+local function import_3f(decl, decls)
+  local value = decl_init(decl)
+  local text = (value and text_of(value))
+  if not value then
+    return false
+  elseif text:match("^@import%(") then
+    return true
+  elseif (not text:find("@This", 1, true) and ((value:type() == "identifier") or (value:type() == "field_expression") or (value:type() == "call_expression"))) then
+    local ok = true
+    for n in pairs(names_used(value, 0, {})) do
+      ok = (ok and decls[n] and import_3f(decls[n], decls))
+    end
+    return ok
+  else
+    return false
+  end
+end
+local function needed_decls(body, decls, name, own)
+  local copy = {}
+  local import = {}
+  local function need(names)
+    for n in pairs(names) do
+      local d = decls[n]
+      if (d and (n ~= name) and not copy[n] and not import[n]) then
+        if import_3f(d, decls) then
+          copy[n] = true
+          need(names_used(decl_init(d), 0, {}))
+        else
+          import[n] = true
+        end
+      else
+      end
+    end
+    return nil
+  end
+  local function _342_()
+    local tbl_21_ = {}
+    for n in pairs(names_used(body, 0, {})) do
+      local k_22_, v_23_
+      local _344_
+      do
+        local t_343_ = own
+        if (nil ~= t_343_) then
+          t_343_ = t_343_[n]
+        else
+        end
+        if (nil ~= t_343_) then
+          t_343_ = t_343_.decl
+        else
+        end
+        _344_ = t_343_
+      end
+      if not _344_ then
+        k_22_, v_23_ = n, true
+      else
+        k_22_, v_23_ = nil
+      end
+      if ((k_22_ ~= nil) and (v_23_ ~= nil)) then
+        tbl_21_[k_22_] = v_23_
+      else
+      end
+    end
+    return tbl_21_
+  end
+  need(_342_())
+  return copy, import
+end
+local function own_names(value)
+  local tbl_21_ = {}
+  for child in value:iter_children() do
+    local k_22_, v_23_
+    do
+      local name
+      if (child:type() == "container_field") then
+        name = field(child, "name")
+      elseif decl_3f(child) then
+        name = decl_name(child)
+      else
+        name = nil
+      end
+      if name then
+        k_22_, v_23_ = text_of(name), {decl = decl_3f(child)}
+      else
+        k_22_, v_23_ = nil
+      end
+    end
+    if ((k_22_ ~= nil) and (v_23_ ~= nil)) then
+      tbl_21_[k_22_] = v_23_
+    else
+    end
+  end
+  return tbl_21_
+end
+local function doc_rows(decl)
+  local rows = {}
+  local dr = decl:start()
+  local prev = decl:prev_sibling()
+  local row = dr
+  while (prev and (prev:type() == "comment") and vim.startswith(text_of(prev), "///") and ((prev:start() + 1) == row)) do
+    row = prev:start()
+    table.insert(rows, 1, row)
+    prev = prev:prev_sibling()
+  end
+  return rows
+end
+local function body_lines(value)
+  local open = child_of_type(value, "{")
+  local close
+  do
+    local last = nil
+    for child in value:iter_children() do
+      if (child:type() == "}") then
+        last = child
+      else
+        last = last
+      end
+    end
+    close = last
+  end
+  local _, _0, ob = open:end_()
+  local _1, _2, cb = close:start()
+  local lines = vim.split(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):sub((ob + 1), cb), "\n")
+  local indent = (line_indent(value:start()) .. "    ")
+  if ((#lines > 0) and (vim.trim(lines[1]) == "")) then
+    table.remove(lines, 1)
+  else
+  end
+  if ((#lines > 0) and (vim.trim(lines[#lines]) == "")) then
+    table.remove(lines)
+  else
+  end
+  local tbl_26_ = {}
+  local i_27_ = 0
+  for _3, line in ipairs(lines) do
+    local val_28_
+    if vim.startswith(line, indent) then
+      val_28_ = line:sub((#indent + 1))
+    else
+      val_28_ = vim.trim(line)
+    end
+    if (nil ~= val_28_) then
+      i_27_ = (i_27_ + 1)
+      tbl_26_[i_27_] = val_28_
+    else
+    end
+  end
+  return tbl_26_
+end
+local function unmovable(name, copy, import, decls, own)
+  local why = nil
+  for _, names in ipairs({copy, import}) do
+    local or_357_ = why
+    if not or_357_ then
+      local w = nil
+      for n in pairs(names) do
+        local or_358_ = w
+        if not or_358_ then
+          if child_of_type(decls[n], "var") then
+            or_358_ = (name .. " uses the var " .. n .. " of this file, left as it is")
+          elseif own[n] then
+            or_358_ = (n .. " is a name of this file and of " .. name .. ", left as it is")
+          else
+            or_358_ = nil
+          end
+        end
+        w = or_358_
+      end
+      or_357_ = w
+    end
+    why = or_357_
+  end
+  return why
+end
+local function zig_move_to_file()
+  local decl = movable_struct(current_node())
+  local name = text_of(decl_name(decl))
+  local file = vim.api.nvim_buf_get_name(0)
+  local path = vim.fs.joinpath(vim.fs.dirname(file), (name .. ".zig"))
+  local root = decl:parent()
+  local own = own_names(decl_init(decl))
+  local all = top_decls(root)
+  local copy, import = needed_decls(decl_init(decl), all, name, own)
+  local why = unmovable(name, copy, import, all, own)
+  if vim.uv.fs_stat(path) then
+    return vim.notify((path .. " already exists"), vim.log.levels.WARN)
+  elseif why then
+    return vim.notify(why, vim.log.levels.WARN)
+  else
+    local docs
+    do
+      local tbl_26_ = {}
+      local i_27_ = 0
+      for _, r in ipairs(doc_rows(decl)) do
+        local val_28_ = (vim.api.nvim_buf_get_lines(0, r, (r + 1), false)[1]:gsub("^%s*///", "//!"))
+        if (nil ~= val_28_) then
+          i_27_ = (i_27_ + 1)
+          tbl_26_[i_27_] = val_28_
+        else
+        end
+      end
+      docs = tbl_26_
+    end
+    local doc_start = doc_rows(decl)[1]
+    local head
+    do
+      local tbl_26_ = {}
+      local i_27_ = 0
+      for child in root:iter_children() do
+        local val_28_
+        do
+          local n = (member_decl_3f(child) and text_of(decl_name(child)))
+          if copy[n] then
+            val_28_ = (text_of(child):gsub("^pub%s+", ""))
+          elseif import[n] then
+            val_28_ = ("const " .. n .. " = @import(\"" .. vim.fs.basename(file) .. "\")." .. n .. ";")
+          else
+            val_28_ = nil
+          end
+        end
+        if (nil ~= val_28_) then
+          i_27_ = (i_27_ + 1)
+          tbl_26_[i_27_] = val_28_
+        else
+        end
+      end
+      head = tbl_26_
+    end
+    local lines = vim.split(table.concat({("const " .. name .. " = @This();"), unpack(head)}, "\n"), "\n")
+    local _
+    if (#head > 0) then
+      _ = table.insert(lines, 2, "")
+    else
+      _ = nil
+    end
+    local start = (#lines + 1)
+    local _0 = table.insert(lines, "")
+    local _1 = vim.list_extend(lines, body_lines(decl_init(decl)))
+    local text = table.concat(lines, "\n")
+    local new_root = vim.treesitter.get_string_parser(text, "zig"):parse()[1]:root()
+    local _364_
+    if pub_3f(decl) then
+      _364_ = "pub "
+    else
+      _364_ = ""
+    end
+    replace_node(decl, (_364_ .. "const " .. name .. " = @import(\"" .. name .. ".zig\");"))
+    local parser = vim.treesitter.get_parser(0, "zig")
+    local old_root = parser:parse()[1]:root()
+    local decls = top_decls(old_root)
+    local imports
+    do
+      local tbl_21_ = {}
+      for n, d in pairs(decls) do
+        local k_22_, v_23_
+        if ((n ~= name) and import_3f(d, decls)) then
+          k_22_, v_23_ = n, true
+        else
+          k_22_, v_23_ = nil
+        end
+        if ((k_22_ ~= nil) and (v_23_ ~= nil)) then
+          tbl_21_[k_22_] = v_23_
+        else
+        end
+      end
+      imports = tbl_21_
+    end
+    local used_here = member_names(old_root, 0, imports, {})
+    local used_there = member_names(new_root, text, copy, {})
+    local new_pubs
+    do
+      local tbl_26_ = {}
+      local i_27_ = 0
+      for _2, d in ipairs(private_decls(new_root, text)) do
+        local val_28_
+        if ((d:start() >= start) and used_here[vim.treesitter.get_node_text(decl_name(d), text)]) then
+          val_28_ = d
+        else
+          val_28_ = nil
+        end
+        if (nil ~= val_28_) then
+          i_27_ = (i_27_ + 1)
+          tbl_26_[i_27_] = val_28_
+        else
+        end
+      end
+      new_pubs = tbl_26_
+    end
+    local old_pubs = {}
+    for n in pairs(import) do
+      if not pub_3f(decls[n]) then
+        table.insert(old_pubs, decls[n])
+      else
+      end
+    end
+    for n, d in pairs(decls) do
+      local value = decl_init(d)
+      if ((n ~= name) and value and containers[value:type()]) then
+        for _2, inner in ipairs(private_decls(value)) do
+          if used_there[text_of(decl_name(inner))] then
+            table.insert(old_pubs, inner)
+          else
+          end
+        end
+      else
+      end
+    end
+    add_pubs(0, old_pubs)
+    if doc_start then
+      vim.api.nvim_buf_set_lines(0, doc_start, (doc_start + #docs), false, {})
+    else
+    end
+    local function _374_(_241, _242)
+      return (_241:start() > _242:start())
+    end
+    table.sort(new_pubs, _374_)
+    for _2, d in ipairs(new_pubs) do
+      local r, c = d:start()
+      local line = lines[(r + 1)]
+      lines[(r + 1)] = (line:sub(1, c) .. "pub " .. line:sub((c + 1)))
+    end
+    local _375_
+    if (0 == #docs) then
+      _375_ = lines
+    else
+      table.insert(docs, "")
+      vim.list_extend(docs, lines)
+      _375_ = docs
+    end
+    vim.fn.writefile(_375_, path)
+    local function _377_()
+      return vim.system({"zig", "fmt", path}):wait()
+    end
+    pcall(_377_)
+    vim.cmd("silent update")
+    return vim.notify(("moved " .. name .. " to " .. name .. ".zig, " .. (#old_pubs + #new_pubs) .. " made pub"))
+  end
+end
+local function pub_actions(node, container)
+  local decl = pub_decl_at(node)
+  local actions = {}
+  if decl then
+    local function _379_()
+      if pub_3f(decl) then
+        return {title = "Remove_Pub", action = zig_remove_pub}
+      else
+        return {title = "Add_Pub", action = zig_add_pub}
+      end
+    end
+    table.insert(actions, _379_())
+  else
+  end
+  if (container and (#private_decls(container) > 0)) then
+    table.insert(actions, {title = "Pub_Needed", action = zig_pub_needed})
+  else
+  end
+  if (node and movable_struct(node)) then
+    table.insert(actions, {title = "Move_To_File", action = zig_move_to_file})
+  else
   end
   return actions
 end
@@ -1398,35 +3201,45 @@ local function zig_actions(params)
   local fn_node = fn_at(node)
   local container = container_at(node)
   local toggles
-  local _168_
+  local _383_
   if vim.g.zig_fix_all then
-    _168_ = ": On"
+    _383_ = ": On"
   else
-    _168_ = ": Off"
+    _383_ = ": Off"
   end
-  local function _170_()
+  local function _385_()
     return zig_toggle("zig_fix_all", "fix all")
   end
-  local _171_
+  local _386_
   if vim.g.zig_organise_imports then
-    _171_ = ": On"
+    _386_ = ": On"
   else
-    _171_ = ": Off"
+    _386_ = ": Off"
   end
-  local function _173_()
+  local function _388_()
     return zig_toggle("zig_organise_imports", "organise imports")
   end
-  toggles = {{title = ("Toggle_FixAll" .. _168_), action = _170_}, {title = ("Toggle_OrganiseImports" .. _171_), action = _173_}}
+  toggles = {{title = ("Toggle_FixAll" .. _383_), action = _385_}, {title = ("Toggle_OrganiseImports" .. _386_), action = _388_}}
+  local test = (not fn_node and find_ancestor_by_type(node, "test_declaration"))
   local actions
   if (fn_node and field(fn_node, "body")) then
     actions = fn_actions(fn_node, node)
+  elseif test then
+    local tmp_9_ = defer_actions(test, node)
+    vim.list_extend(tmp_9_, switch_actions(test, node))
+    actions = tmp_9_
   else
     actions = {}
   end
   if (container and generates_3f(container)) then
     vim.list_extend(actions, method_actions(container))
+    if (container:type() == "struct_declaration") then
+      vim.list_extend(actions, struct_actions(container))
+    else
+    end
   else
   end
+  vim.list_extend(actions, pub_actions(node, container))
   return vim.list_extend(actions, toggles)
 end
 if not null_ls.is_registered("zig-actions_no_show") then
@@ -1448,7 +3261,7 @@ local function apply_source_action(buf, kind)
   end
   return nil
 end
-local function _178_(args)
+local function _394_(args)
   if vim.g.zig_organise_imports then
     apply_source_action(args.buf, "source.organizeImports")
   else
@@ -1459,7 +3272,7 @@ local function _178_(args)
     return nil
   end
 end
-vim.api.nvim_create_autocmd("BufWritePre", {group = group, buffer = 0, callback = _178_})
+vim.api.nvim_create_autocmd("BufWritePre", {group = group, buffer = 0, callback = _394_})
 vim.bo.errorformat = table.concat({"%f:%l:%c: %trror: %m", "%f:%l:%c: %tote: %m", "%+Gerror: '%.%#' failed:", "%+Gthread %.%# panic: %.%#", "%-G%\\s%#%.%#/lib/zig/%.%#", "%\\s%#%f:%l:%c: 0x%*[0-9a-f] in %m", "%-G%.%#"}, ",")
 vim.b.test_cmd = "zig build test"
 vim.b.test_filter = "-Dtest-filter="
@@ -1490,14 +3303,14 @@ local function set_build_cmds(buf)
   end
 end
 set_build_cmds(vim.api.nvim_get_current_buf())
-local function _182_()
+local function _398_()
   if (vim.bo.filetype == "zig") then
     return set_build_cmds(vim.api.nvim_get_current_buf())
   else
     return nil
   end
 end
-vim.api.nvim_create_autocmd({"BufEnter", "BufWritePost", "DirChanged"}, {group = vim.api.nvim_create_augroup("zig_build_cmds", {clear = true}), callback = _182_})
+vim.api.nvim_create_autocmd({"BufEnter", "BufWritePost", "DirChanged"}, {group = vim.api.nvim_create_augroup("zig_build_cmds", {clear = true}), callback = _398_})
 local function test_name()
   local node = current_node()
   local test
@@ -1507,10 +3320,10 @@ local function test_name()
     test = find_ancestor_by_type(node, "test_declaration")
   end
   local name = (test and test:named_child(0))
-  local case_185_ = (name and name:type())
-  if (case_185_ == "identifier") then
+  local case_401_ = (name and name:type())
+  if (case_401_ == "identifier") then
     return text_of(name)
-  elseif (case_185_ == "string") then
+  elseif (case_401_ == "string") then
     local content = child_of_type(name, "string_content")
     return (content and text_of(content))
   else
@@ -1526,13 +3339,13 @@ local function zig_test_at()
   if (in_build and (filters or not name)) then
     return {name = name}
   else
-    local _187_
+    local _403_
     if name then
-      _187_ = (" --test-filter " .. vim.fn.shellescape(name, 1))
+      _403_ = (" --test-filter " .. vim.fn.shellescape(name, 1))
     else
-      _187_ = ""
+      _403_ = ""
     end
-    return {term = ("zig test " .. vim.fn.shellescape(file, 1) .. _187_)}
+    return {term = ("zig test " .. vim.fn.shellescape(file, 1) .. _403_)}
   end
 end
 if (_G.Utils and _G.Utils.test_at) then
@@ -1540,7 +3353,7 @@ if (_G.Utils and _G.Utils.test_at) then
 else
 end
 local function zig_pick_step()
-  local function _191_(out)
+  local function _407_(out)
     if (0 ~= out.code) then
       return vim.notify(out.stderr, vim.log.levels.ERROR)
     else
@@ -1558,7 +3371,7 @@ local function zig_pick_step()
         end
         steps = tbl_26_
       end
-      local function _193_(step)
+      local function _409_(step)
         if step then
           vim.g.run_cmd = ("zig build " .. step)
           return _G.Utils.run()
@@ -1566,9 +3379,9 @@ local function zig_pick_step()
           return nil
         end
       end
-      return vim.ui.select(steps, {prompt = "zig build step"}, _193_)
+      return vim.ui.select(steps, {prompt = "zig build step"}, _409_)
     end
   end
-  return vim.system({"zig", "build", "-l"}, {text = true}, vim.schedule_wrap(_191_))
+  return vim.system({"zig", "build", "-l"}, {text = true}, vim.schedule_wrap(_407_))
 end
 return vim.keymap.set("n", "<leader>ms", zig_pick_step, {buffer = 0, desc = "zig build step into run_cmd"})

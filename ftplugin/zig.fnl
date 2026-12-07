@@ -200,6 +200,19 @@
     (find_ancestor_by_type (parser:named_node_for_range [row col row col])
                            :function_declaration)))
 
+(fn add_discard [fn_node name]
+  (let [body (field fn_node :body)
+        (_ _ end_row) (body:range)
+        (brow bcol) (body:start)
+        indent (line_indent (fn_node:start))
+        one_line (= brow end_row)]
+    ;; a recursive call already uses the name, and zig rejects a discard of
+    ;; a used parameter
+    (when (not (uses body name))
+      (insert_text brow (+ bcol 1)
+                   (.. "\n" indent "    _ = " name ";"
+                       (if one_line (.. "\n" indent) ""))))))
+
 (fn add_param [found name type]
   (let [params (child_of_type found :parameters)
         [row col] (edit_callers found
@@ -208,20 +221,11 @@
                                 (.. "added " name " to"))
         fn_node (refind_fn row col)
         params (child_of_type fn_node :parameters)
-        body (field fn_node :body)
-        (_ _ end_row) (body:range)
-        (brow bcol) (body:start)
         (prow pcol) (params:start)
-        indent (line_indent (fn_node:start))
-        one_line (= brow end_row)
         param (.. name ": " type)]
     ;; the body comes after the params, edit it first so the params
-    ;; position still holds. a recursive call already uses the name,
-    ;; and zig rejects a discard of a used parameter
-    (when (not (uses body name))
-      (insert_text brow (+ bcol 1)
-                   (.. "\n" indent "    _ = " name ";"
-                       (if one_line (.. "\n" indent) ""))))
+    ;; position still holds
+    (add_discard fn_node name)
     ;; after self in methods, so obj.method() calls stay valid
     (let [first (has_self params)]
       (if first
@@ -231,15 +235,10 @@
                        (if (= 0 (params:named_child_count)) param
                            (.. param ", ")))))))
 
-;; the other way: out of the calls, the discard add_param put in, and the
-;; parameter list
-(fn remove_param [found name index]
-  (let [params (child_of_type found :parameters)
-        [row col] (edit_callers found
-                                (remove_arg index (has_self params)
-                                            (params:named_child_count))
-                                (.. "took " name " out of"))
-        fn_node (refind_fn row col)
+;; the other way: out of the discard add_param put in and the parameter
+;; list. row and col are where the function's name is
+(fn drop_param [row col name index]
+  (let [fn_node (refind_fn row col)
         body (field fn_node :body)
         (brow _) (body:start)
         (_ _ erow) (body:range)]
@@ -258,6 +257,15 @@
       (when (uses body name)
         (vim.notify (.. name " is still used in the function")
                     vim.log.levels.WARN)))))
+
+;; out of the calls too
+(fn remove_param [found name index]
+  (let [params (child_of_type found :parameters)
+        [row col] (edit_callers found
+                                (remove_arg index (has_self params)
+                                            (params:named_child_count))
+                                (.. "took " name " out of"))]
+    (drop_param row col name index)))
 
 (fn zig_toggle_param [name type]
   (let [found (current_fn)
@@ -460,10 +468,18 @@
   (let [name (or (type:match "([%w_]+)$") type)
         tree (. (: (vim.treesitter.get_parser 0 :zig) :parse) 1)
         query (vim.treesitter.query.parse :zig
-                                          "(variable_declaration (identifier) @name)")]
+                                          "(variable_declaration . (identifier) @name)")]
     (accumulate [found nil _ decl (query:iter_captures (tree:root) 0)]
       (or found (when (= (text_of decl) name)
                   (: (decl:parent) :named_child 1))))))
+
+;; the value after =, `const x: T = v` has the type in between
+(fn decl_init [decl]
+  (let [last (decl:named_child (- (decl:named_child_count) 1))
+        type (field decl :type)]
+    (when (and (= (decl:type) :variable_declaration) last
+               (not (and type (last:equal type))))
+      last)))
 
 ;; `Stack` with const Stack = Array(Value) and const Array = std.ArrayList
 ;; reads as std.ArrayList(Value). function types are left as they are
@@ -482,6 +498,11 @@
     (set out (out:gsub "[%a_][%w_%.]*" alias)))
   out)
 
+;; a value after the type, `n: u32 = 0`. align(..) is no value
+(fn default? [child]
+  (accumulate [found false c (child:iter_children)]
+    (or found (= (c:type) "="))))
+
 (fn container_fields [node]
   (icollect [child (node:iter_children)]
     (let [name (field child :name)
@@ -490,7 +511,10 @@
       ;; as one field with a missing name
       (when (and (= (child:type) :container_field) (not (child:has_error))
                  (not= (text_of name) "_"))
-        {:name (text_of name) :type (and type (resolve (text_of type)))}))))
+        {:name (text_of name)
+         :type (and type (resolve (text_of type)))
+         :text (and type (text_of type))
+         :default (default? child)}))))
 
 (fn container_method [node name]
   (accumulate [found nil child (node:iter_children)]
@@ -523,7 +547,7 @@
       (or (type:match "^%[.-%]%s*const%s+u8$") (type:match "^%[.-%]u8$"))
       :s
       (or (type:match "^[iuf]%d+$") (type:match "^[iu]size$")
-          (type:match "^comptime_") (type:match "^c_"))
+          (type:match :^comptime_) (type:match :^c_))
       :d
       (error_set? type)
       :t
@@ -601,8 +625,8 @@
   (let [(expr type) (deref expr type)
         inner (optional_collection type)]
     (case (collection type)
-      {:kind :map : key : value} (let [(k ktype) (deref "e.key_ptr.*" key)
-                                       (v vtype) (deref "e.value_ptr.*" value)]
+      {:kind :map : key : value} (let [(k ktype) (deref :e.key_ptr.* key)
+                                       (v vtype) (deref :e.value_ptr.* value)]
                                    ["try w.writeAll(\"{ \");"
                                     "{"
                                     (.. "    var it = " expr ".iterator();")
@@ -619,7 +643,7 @@
       {:kind :list :elem :u8} [(.. "try w.print(\"{s}\", .{" expr ".items});")]
       {: kind : elem} (let [(item itype) (deref :item elem)]
                         ["try w.writeAll(\"[\");"
-                         (.. "for (" expr (if (= kind :list) ".items" "")
+                         (.. "for (" expr (if (= kind :list) :.items "")
                              ", 0..) |item, i| {")
                          "    if (i != 0) try w.writeAll(\", \");"
                          (.. "    try w.print(\"{" (spec itype self_name)
@@ -962,6 +986,759 @@
     (vim.notify (.. method " on " (length marks) " type"
                     (if (= 1 (length marks)) "" :s)))))
 
+;; init and deinit for a struct, from its fields
+; const Lexer = struct {
+;     gpa: std.mem.Allocator,
+;     src: []const u8,
+;     lines: std.ArrayList([]const u8),
+;     line: usize = 1,
+; };
+;
+; // Make_Init and Make_Deinit
+;
+;     pub fn init(gpa: std.mem.Allocator, src: []const u8) @This() {
+;         return .{ .gpa = gpa, .src = src, .lines = .empty };
+;     }
+;
+;     pub fn deinit(self: *@This()) void {
+;         for (self.lines.items) |s| self.gpa.free(s);
+;         self.lines.deinit(self.gpa);
+;         self.* = undefined;
+;     }
+;
+; they only show up while the struct has none, so hand edits stay
+(fn allocator? [type]
+  (or (= type :std.mem.Allocator) (= type :mem.Allocator)))
+
+;; resolving is slow, only for a type that can be one
+(fn allocator_text? [text]
+  (and (text:match :Allocator$)
+       (or (allocator? text) (allocator? (resolve text)))))
+
+;; std lists and maps own their memory. the managed ones keep their
+;; allocator, deinit() takes none
+(fn owner [type]
+  (let [name (or (type:match "^([%w_%.]+)%(") type)
+        value (and (not (vim.startswith name :std.)) (name:match "%u%w*$")
+                   (decl_value name))]
+    (if (and value (. containers (value:type))) nil
+        (or (name:match :Managed$) (= name :std.BufMap) (= name :std.BufSet)
+            (and (name:match :HashMap$) (not (name:match :ArrayHashMap$)))
+            (name:match :ArenaAllocator$) (name:match :DynamicBitSet$))
+        :managed (or (name:match "ArrayList%w*$")
+                    (name:match "array_list%.%w+$") (name:match "HashMap%w*$")
+                    (name:match "hash_map%.%w+$") (name:match :Deque$)
+                    (name:match :Dequeue$) (name:match :PriorityQueue$)
+                    (name:match :DynamicBitSetUnmanaged$))
+        :unmanaged)))
+
+;; what Make_Init sets an owner to, nil when it has to come in as a param
+(fn owner_init [type alloc]
+  (let [name (or (type:match "^([%w_%.]+)%(") type)]
+    (case (owner type)
+      :unmanaged (if (name:match :DynamicBitSetUnmanaged$) ".{}" :.empty)
+      :managed (when (not (name:match :DynamicBitSet$))
+                 (.. ".init(" alloc ")")))))
+
+;; a MultiArrayList has no .items
+(fn list_elem [type]
+  (let [list (and (not (type:match "MultiArrayList%(")) (collection type))]
+    (when (and list (= list.kind :list))
+      list.elem)))
+
+;; the deinit of a type in this file
+(fn deinit_of [type]
+  (let [value (and (type:match "^[%w_%.]+$") (decl_value type))]
+    (and value (. containers (value:type)) (container_method value :deinit))))
+
+(fn allocator_field [fields]
+  (accumulate [found nil _ f (ipairs fields)]
+    (or found (and f.type (allocator? f.type) f.name))))
+
+;; what a deinit takes after self, allocators get `alloc`. the first param
+;; that is no allocator comes second, nothing here can pass it, then
+;; whether an allocator is in there
+(fn deinit_args [fn_node alloc]
+  (let [params (child_of_type fn_node :parameters)
+        args []]
+    (var missing nil)
+    (var needs false)
+    (for [i 1 (- (params:named_child_count) 1)]
+      (let [p (params:named_child i)
+            type (field p :type)]
+        (if (and type (allocator_text? (text_of type)))
+            (do
+              (set needs true)
+              (table.insert args alloc))
+            (set missing (or missing (text_of (field p :name)))))))
+    (values (table.concat args ", ") missing needs)))
+
+;; a loop or an if around the lines that free one item. comments do not
+;; use the capture, they go before it with the item spelled out
+(fn wrap_free [head item spelled body]
+  (let [notes (icollect [_ l (ipairs body)]
+                (when (l:match "^//")
+                  (pick-values 1
+                               (l:gsub (.. "TODO: " item "%.")
+                                       (.. "TODO: " spelled ".")))))
+        code (icollect [_ l (ipairs body)]
+               (when (not (l:match "^//")) l))]
+    (if (= 1 (length code)) (table.insert notes (.. head " " (. code 1)))
+        (< 1 (length code))
+        (do
+          (table.insert notes (.. head " {"))
+          (vim.list_extend notes (indent_lines code))
+          (table.insert notes "}")))
+    notes))
+
+;; the first of `names` nothing around uses, it is taken then
+(fn pick_name [taken names]
+  (let [name (accumulate [found nil _ n (ipairs names)]
+               (or found (when (not (. taken n)) n)))]
+    (tset taken name true)
+    name))
+
+;; statements that free `expr`, none for pointers and plain values. captures
+;; get names not in `taken`
+(fn free_lines [expr type alloc taken]
+  (let [inner (type:match "^%?(.+)$")
+        own (deinit_of type)
+        elem (list_elem type)
+        item #(pick_name taken [:v :item :v2 :v3 :v4 :v5])
+        lines []]
+    (if inner
+        (let [v (item)]
+          (vim.list_extend lines
+                           (wrap_free (.. "if (" expr ") |*" v "|") v
+                                      (.. expr ".?")
+                                      (free_lines v inner alloc taken))))
+        (pointee type)
+        nil
+        own
+        (let [(args missing) (deinit_args own alloc)]
+          (table.insert lines
+                        (if missing
+                            (.. "// TODO: " expr ".deinit needs " missing)
+                            (.. expr ".deinit(" args ");"))))
+        (owner type)
+        (do
+          (if (and elem (or (elem:match "^%[%]") (elem:match "^%[:")))
+              (let [s (pick_name taken [:s :str :s2])]
+                (table.insert lines
+                              (.. "for (" expr ".items) |" s "| " alloc
+                                  ".free(" s ");")))
+              elem
+              (let [v (item)]
+                (vim.list_extend lines
+                                 (wrap_free (.. "for (" expr ".items) |*" v "|")
+                                            v (.. expr ".items[i]")
+                                            (free_lines v elem alloc taken)))))
+          (table.insert lines
+                        (.. expr ".deinit("
+                            (if (= (owner type) :managed) "" alloc) ");"))))
+    lines))
+
+(fn word? [line name]
+  (line:find (.. "%f[%w_]" name "%f[^%w_]")))
+
+(local primitives {:type true
+                   :void true
+                   :bool true
+                   :anytype true
+                   :anyerror true
+                   :anyopaque true
+                   :anyframe true
+                   :noreturn true
+                   :usize true
+                   :isize true
+                   :comptime_int true
+                   :comptime_float true
+                   :true true
+                   :false true
+                   :null true
+                   :undefined true})
+
+(fn primitive? [name]
+  (or (. primitives name) (name:match "^[iuf]%d+$") (name:match "^c_%l+$")))
+
+;; the names a param in `node` could shadow: decls of the types and
+;; functions around it, up to the file, and the params of those functions
+(fn scope_names [node]
+  (let [out {}]
+    (var n node)
+    (while n
+      (each [child (n:iter_children)]
+        (let [name (case (child:type)
+                     :function_declaration (field child :name)
+                     :variable_declaration (child:named_child 0))]
+          (when name
+            (tset out (text_of name) true))))
+      (when (= (n:type) :function_declaration)
+        (each [p (: (child_of_type n :parameters) :iter_children)]
+          (let [name (and (= (p:type) :parameter) (field p :name))]
+            (when name
+              (tset out (text_of name) true)))))
+      (set n (n:parent)))
+    out))
+
+;; `name`, or name_ when that would shadow something. @"x" becomes @"x_"
+(fn free_name [taken name]
+  (var n name)
+  (while (or (. taken n) (primitive? n))
+    (set n (if (vim.endswith n "\"") (.. (n:sub 1 -2) "_\"") (.. n "_"))))
+  (tset taken n true)
+  n)
+
+;; fields with a value are left to it, an allocator with one too
+(fn gen_init [node]
+  (let [fields (icollect [_ f (ipairs (container_fields node))]
+                 (when (not f.default) f))
+        taken (scope_names node)
+        alloc_field (allocator_field fields)
+        gpa (and (not alloc_field)
+                 (accumulate [any false _ f (ipairs fields)]
+                   (or any
+                       (and (= (owner f.type) :managed) (owner_init f.type "")
+                            true))) (free_name taken :gpa))
+        names (collect [_ f (ipairs fields)]
+                (when (not (owner_init f.type ""))
+                  (values f.name (free_name taken f.name))))
+        alloc (or gpa (. names alloc_field))
+        params (if gpa [(.. gpa ": std.mem.Allocator")] [])
+        inits []]
+    (each [_ f (ipairs fields)]
+      (case (owner_init f.type alloc)
+        value (table.insert inits (.. "." f.name " = " value))
+        _ (let [name (. names f.name)]
+            (table.insert params (.. name ": " f.text))
+            (table.insert inits (.. "." f.name " = " name)))))
+    (let [body (if (= 0 (length inits)) ["return .{};"] (> (length inits) 3)
+                   (doto ["return .{"]
+                     (vim.list_extend (icollect [_ i (ipairs inits)]
+                                        (.. "    " i ",")))
+                     (table.insert "};"))
+                   [(.. "return .{ " (table.concat inits ", ") " };")])]
+      (insert_method node
+                     (method_lines (.. "init(" (table.concat params ", ")
+                                       ") @This()")
+                                   body true
+                                   (.. (line_indent (node:start)) "    "))))))
+
+;; from the last field to the first, the way they would go in a defer
+(fn gen_deinit [node]
+  (let [fields (container_fields node)
+        alloc_field (allocator_field fields)
+        taken (scope_names node)
+        gpa (free_name taken :gpa)
+        alloc (if alloc_field (.. :self. alloc_field) gpa)
+        body []]
+    (tset taken :self true)
+    (for [i (length fields) 1 -1]
+      (let [f (. fields i)]
+        (when (and f.type (not (allocator? f.type)))
+          ;; each field's loops are apart, the names can come back
+          (vim.list_extend body
+                           (free_lines (.. :self. f.name) f.type alloc
+                                       (vim.deepcopy taken))))))
+    (table.insert body "self.* = undefined;")
+    (let [uses_gpa (and (not alloc_field)
+                        (accumulate [any false _ line (ipairs body)]
+                          (or any
+                              (and (not (line:match "^%s*//")) (word? line gpa)))))]
+      (insert_method node
+                     (method_lines (.. "deinit(self: *@This()"
+                                       (if uses_gpa
+                                           (.. ", " gpa ": std.mem.Allocator")
+                                           "")
+                                       ") void")
+                                   body true
+                                   (.. (line_indent (node:start)) "    "))))))
+
+(fn struct_at [node]
+  (let [found (container_at node)]
+    (when (and found (= (found:type) :struct_declaration) (generates? found))
+      found)))
+
+(fn zig_gen_struct [gen]
+  (let [node (struct_at (current_node))]
+    (if node (gen node) (vim.notify "not in a struct" vim.log.levels.WARN))))
+
+(fn struct_actions [node]
+  (let [actions []]
+    (when (not (container_method node :init))
+      (table.insert actions
+                    {:title :Make_Init :action #(zig_gen_struct gen_init)}))
+    (when (not (container_method node :deinit))
+      (table.insert actions
+                    {:title :Make_Deinit :action #(zig_gen_struct gen_deinit)}))
+    actions))
+
+;; self for a function in a struct, union or enum. unlike the params above,
+;; callers are left as they are
+(fn method? [fn_node]
+  (let [parent (fn_node:parent)]
+    (and parent (. containers (parent:type)) true)))
+
+(fn zig_self [what]
+  (let [fn_node (current_fn)
+        params (and fn_node (child_of_type fn_node :parameters))
+        self (and params (has_self params))
+        type (and self (field self :type))]
+    (case what
+      :add (let [(prow pcol) (params:start)]
+             (add_discard fn_node :self)
+             (insert_text prow (+ pcol 1)
+                          (.. "self: *@This()"
+                              (if (= 0 (params:named_child_count)) "" ", "))))
+      :remove (let [(row col) (: (field fn_node :name) :start)]
+                (drop_param row col :self 0))
+      :pointer (replace_node type (.. "*" (text_of type)))
+      :value (replace_node type (pointee (text_of type))))))
+
+;; a use of `name` other than the `_ = name;` add_discard puts in
+(fn used? [node name]
+  (accumulate [found false child (node:iter_children)]
+    (or found (if (and (= (child:type) :identifier) (= (text_of child) name))
+                  (let [(r) (child:start)]
+                    (not (: (. (vim.api.nvim_buf_get_lines 0 r (+ r 1) false) 1)
+                            :match (.. "^%s*_ = " name ";%s*$"))))
+                  (used? child name)))))
+
+(fn self_actions [fn_node]
+  (let [self (has_self (child_of_type fn_node :parameters))
+        type (and self (field self :type))
+        actions []]
+    (if (not self)
+        (table.insert actions {:title :Add_Self :action #(zig_self :add)})
+        (do
+          (when (not (used? (field fn_node :body) :self))
+            (table.insert actions
+                          {:title :Remove_Self :action #(zig_self :remove)}))
+          (when (and type (not= (text_of type) :anytype))
+            (table.insert actions
+                          (if (pointee (text_of type))
+                              {:title :Self_Value :action #(zig_self :value)}
+                              {:title :Self_Pointer
+                               :action #(zig_self :pointer)})))))
+    actions))
+
+;; defer for a local made with .empty or init
+; var list: std.ArrayList(u8) = .empty;
+; // Add_Defer
+; defer list.deinit(gpa);
+;
+; the allocator is the function's, or self's, or gpa. managed lists and
+; types of this file with a deinit get what their deinit takes
+(fn self_allocator [fn_node params]
+  (let [parent (fn_node:parent)]
+    (when (and (has_self params) parent (. containers (parent:type)))
+      (accumulate [found nil child (parent:iter_children)]
+        (or found
+            (let [type (field child :type)]
+              (when (and (= (child:type) :container_field) type
+                         (allocator_text? (text_of type)))
+                (.. :self. (text_of (field child :name))))))))))
+
+;; a local before `decl` in its blocks holding an allocator, the nearest
+;; one: `const a = std.testing.allocator`, `arena.allocator()` or a typed
+;; Allocator
+(fn local_allocator [decl]
+  (let [(dr) (decl:start)]
+    (var found nil)
+    (var n (decl:parent))
+    (while (and n (not found) (= (n:type) :block))
+      (each [child (n:iter_children)]
+        (let [(cr) (child:start)
+              local? (= (child:type) :variable_declaration)
+              type (and local? (field child :type))
+              value (and local? (decl_init child))
+              text (and value (text_of value))]
+          (when (and local? (< cr dr)
+                     (if type (allocator_text? (text_of type))
+                         (and text
+                              (or (text:match :allocator$)
+                                  (text:match "allocator%s*%(%s*%)$")))))
+            (set found (text_of (child:named_child 0))))))
+      ;; a block in an if or a loop is one more parent up
+      (set n (n:parent))
+      (while (and n (not= (n:type) :block)
+                  (not= (n:type) :function_declaration)
+                  (not= (n:type) :test_declaration))
+        (set n (n:parent))))
+    found))
+
+;; a param, a local, self's field, or the testing one in a test
+(fn fn_allocator [fn_node decl]
+  (let [params (child_of_type fn_node :parameters)
+        param (and params (accumulate [found nil p (params:iter_children)]
+                            (or found
+                                (let [type (and (= (p:type) :parameter)
+                                                (field p :type))
+                                      name (and type (text_of (field p :name)))]
+                                  (when (and type (not= name "_")
+                                             (allocator_text? (text_of type)))
+                                    name)))))]
+    (or param (local_allocator decl)
+        (and params (self_allocator fn_node params))
+        (and (= (fn_node:type) :test_declaration) :std.testing.allocator))))
+
+(fn local_decl [node]
+  (let [decl (if (and node (= (node:type) :variable_declaration)) node
+                 (find_ancestor_by_type node :variable_declaration))
+        parent (and decl (decl:parent))]
+    (when (and parent (= (parent:type) :block))
+      decl)))
+
+;; x.deinit(..) for `var x = .empty`, `X.empty` or `try X.init(..)`, nil
+;; for any other declaration and when the args are not known
+(fn deinit_call [decl fn_node]
+  (let [name (text_of (decl:named_child 0))
+        type (field decl :type)
+        value (decl_init decl)
+        text (if value (pick-values 1 (: (text_of value) :gsub "^try%s+" ""))
+                 "")
+        made_by (or (text:match "^(.-)%.init%w*%s*%b()$")
+                    (text:match "^(.-)%.empty$"))
+        type_text (resolve (if type (text_of type) (or made_by "")))
+        same_file (and (type_text:match "^[%w_%.]+$") (decl_value type_text))
+        own (deinit_of type_text)
+        kind (owner type_text)
+        alloc #(fn_allocator fn_node decl)]
+    (when (and made_by (not= type_text "") (vim.startswith (text_of decl) :var))
+      (if own
+          (let [a (alloc)
+                (args missing needs) (deinit_args own a)]
+            (when (and (not missing) (or a (not needs)))
+              (.. name ".deinit(" args ")")))
+          same_file
+          nil
+          (= kind :managed)
+          (.. name ".deinit()")
+          (= kind :unmanaged)
+          (let [a (alloc)]
+            (when a
+              (.. name ".deinit(" a ")")))))))
+
+(fn deferred? [decl]
+  (var next (decl:next_named_sibling))
+  (while (and next (= (next:type) :comment))
+    (set next (next:next_named_sibling)))
+  (let [name (text_of (decl:named_child 0))]
+    (and next (vim.startswith (pick-values 1 (: (text_of next) :gsub :^err ""))
+                              (.. "defer " name ".deinit(")) true)))
+
+;; the function or test the cursor is in
+(fn scope_at [node]
+  (if (and node (= (node:type) :function_declaration)) node
+      (or (find_ancestor_by_type node :function_declaration)
+          (find_ancestor_by_type node :test_declaration))))
+
+(fn zig_add_defer [keyword]
+  (let [fn_node (scope_at (current_node))
+        decl (local_decl (current_node))
+        call (and decl (deinit_call decl fn_node))
+        (sr) (decl:start)
+        (er) (decl:end_)]
+    (vim.api.nvim_buf_set_lines 0 (+ er 1) (+ er 1) false
+                                [(.. (line_indent sr) keyword " " call ";")])))
+
+(fn defer_actions [fn_node node]
+  (let [decl (local_decl node)]
+    (if (and decl (deinit_call decl fn_node) (not (deferred? decl)))
+        [{:title :Add_Defer :action #(zig_add_defer :defer)}
+         {:title :Add_Errdefer :action #(zig_add_defer :errdefer)}]
+        [])))
+
+;; the tags a switch is missing, on a union or enum of this file
+; switch (token) {
+;     .LP => {},
+; }
+; // Fill_Switch
+; switch (token) {
+;     .LP => {},
+;     .RP => {},
+;     .NU => |v| {
+;         _ = v;
+;     },
+; }
+;
+; self, its fields, params and locals with a type are looked up here, any
+; other operand is left to zls when the action runs
+(fn switch_at [node]
+  (if (and node (= (node:type) :switch_expression)) node
+      (find_ancestor_by_type node :switch_expression)))
+
+;; what is in the parens, `sw: switch (x)` has the label first
+(fn switch_operand [switch]
+  (var open false)
+  (accumulate [found nil child (switch:iter_children)]
+    (or found (if (= (child:type) "(") (do
+                                         (set open true)
+                                         nil)
+                  (and open (child:named)) child))))
+
+;; the struct, union or enum around a node, the file for one at the top
+(fn this_container [node]
+  (var n node)
+  (while (and n (not (. containers (n:type))) (not= (n:type) :source_file))
+    (set n (n:parent)))
+  n)
+
+;; the declaration `name` means at `node`, from the inside out. a local
+;; only counts when it comes before `before`
+(fn lexical_decl [node name before]
+  (let [(br) (if before (before:start) (values math.huge))]
+    (var n node)
+    (var found nil)
+    (while (and n (not found))
+      (each [child (n:iter_children)]
+        (when (and (= (child:type) :variable_declaration)
+                   (= (text_of (child:named_child 0)) name)
+                   (or (not= (n:type) :block) (< (child:start) br)))
+          (set found child)))
+      (set n (n:parent)))
+    found))
+
+(fn this? [value]
+  (and value (= (text_of value) "@This()")))
+
+;; the node of a type in this file, looked up where `scope` is: Self of
+;; `const Self = @This()`, a.B through the decls of a, aliases followed
+(fn lookup_type [type scope depth]
+  (let [bare (: (or (pointee type) type) :gsub "^%?" "")
+        parts (vim.split bare "." {:plain true})]
+    (if (bare:find "@This()" 1 true) (this_container scope)
+        (or (> (or depth 0) 4) (not (bare:match "^[%w_%.]+$"))) nil
+        (do
+          (fn follow [decl]
+            (let [value (and decl (decl_init decl))]
+              (if (not value) nil (this? value) (this_container (decl:parent))
+                  (. containers (value:type)) value
+                  (or (= (value:type) :identifier)
+                      (= (value:type) :field_expression))
+                  (lookup_type (text_of value) (decl:parent) (+ (or depth 0) 1)))))
+          (var found (follow (lexical_decl scope (. parts 1))))
+          (for [i 2 (length parts) &until (not found)]
+            (set found (follow (accumulate [hit nil child (found:iter_children)]
+                                 (or hit
+                                     (when (and (= (child:type)
+                                                   :variable_declaration)
+                                                (= (text_of (child:named_child 0))
+                                                   (. parts i)))
+                                       child))))))
+          found))))
+
+;; the type a function gives `name` at `at`: a param, or the nearest local
+;; with a type before it
+(fn local_type [fn_node name at]
+  (let [params (child_of_type fn_node :parameters)
+        i (and params (param_index params name))
+        decl (and (not i) (lexical_decl (at:parent) name at))
+        mine (and decl (vim.treesitter.is_ancestor fn_node decl))
+        type (if i (field (params:named_child i) :type)
+                 mine (field decl :type))]
+    (and type (text_of type))))
+
+(fn type_container [type scope]
+  (let [value (or (lookup_type type scope)
+                  (let [bare (: (or (pointee type) type) :gsub "^%?" "")]
+                    (and (bare:match "^[%w_%.]+$") (decl_value (resolve bare)))))]
+    (and value (or (. containers (value:type)) (= (value:type) :source_file))
+         value)))
+
+;; self.stk.top is self's type, then the type of its field stk, then of top.
+;; the type text comes second, the type of the last part
+(fn operand_container [fn_node operand]
+  (let [parts (vim.split (pick-values 1 (: (text_of operand) :gsub "%.%*$" ""))
+                         "." {:plain true})
+        head (local_type fn_node (. parts 1) operand)]
+    (var type head)
+    (var found (and head (type_container head fn_node)))
+    (for [i 2 (length parts) &until (not found)]
+      (let [f (accumulate [hit nil _ f (ipairs (container_fields found))]
+                (or hit (when (= f.name (. parts i)) f)))]
+        (set type (and f f.text))
+        (set found (and f f.text (type_container f.text found)))))
+    (values found type)))
+
+;; ints, floats, bools, slices and the like
+(fn plain_type? [type]
+  (let [bare (: (or (pointee type) type) :gsub "^%?" "")]
+    (or (primitive? bare) (bare:match "^%[") (bare:match "^error[{.]")
+        (= bare :anyerror))))
+
+;; the tags of the prongs before =>, and whether one is else or _. Tag.a
+;; counts as .a
+(fn switch_tags [switch]
+  (let [tags {}]
+    (var other false)
+    (each [prong (switch:iter_children)]
+      (when (= (prong:type) :switch_case)
+        (if (: (text_of prong) :match "^[%w%s]*else%s*=>") (set other true)
+            (: (text_of prong) :match "^_%s*=>") (set other true)
+            (each [item (prong:iter_children) &until (= (item:type) "=>")]
+              (when (= (item:type) :field_expression)
+                (tset tags (text_of (field item :member)) true))))))
+    (values tags other)))
+
+(fn missing_tags [switch container]
+  (let [kind (. containers (container:type))
+        tags (switch_tags switch)]
+    (when (or (= kind :enum)
+              (and (= kind :union) (not (untagged? kind container))))
+      (icollect [_ f (ipairs (container_fields container))]
+        (when (not (. tags f.name)) f)))))
+
+;; where zls says the type of what is at row, col is declared
+(fn type_definition [client row col]
+  (let [line (. (vim.api.nvim_buf_get_lines 0 row (+ row 1) false) 1)
+        req {:textDocument (vim.lsp.util.make_text_document_params 0)
+             :position {:line row
+                        :character (vim.str_utfindex line
+                                                     client.offset_encoding col
+                                                     false)}}
+        ask #(let [res (client:request_sync :textDocument/typeDefinition req
+                                            2000 0)]
+               ;; one Location or a list of them
+               (case (and res res.result)
+                 {: uri &as one} one
+                 list (. list 1)))]
+    ;; right after an edit zls answers with nothing for a while
+    (faccumulate [loc nil i 1 3 &until loc]
+      (do
+        (when (> i 1) (vim.wait 200))
+        (ask)))))
+
+;; the union or enum zls says the operand is, when it is in this buffer. at
+;; the end of the operand, so self.x asks about x. `const Self = @This()`
+;; is the type around it
+(fn zls_container [operand]
+  (let [(row col) (operand:end_)
+        client (. (vim.lsp.get_clients {:bufnr 0 :name :zls}) 1)
+        loc (and client (type_definition client row (- col 1)))
+        target (and loc (or loc.targetSelectionRange loc.range))]
+    (when (and target (= (or loc.targetUri loc.uri) (vim.uri_from_bufnr 0)))
+      (let [r target.start.line
+            text (. (vim.api.nvim_buf_get_lines 0 r (+ r 1) false) 1)
+            c (vim.str_byteindex text client.offset_encoding
+                                 target.start.character false)
+            parser (vim.treesitter.get_parser 0 :zig)
+            at (parser:named_node_for_range [r c r c])
+            decl (and at (at:parent))
+            node (container_at at)]
+        (if (and decl (= (decl:type) :variable_declaration)
+                 (this? (decl_init decl)))
+            (this_container (decl:parent))
+            node
+            (let [(nr nc) (node:start)]
+              (when (and (= nr r) (= nc c))
+                node)))))))
+
+;; a switch whose value is used needs prongs of that type, @panic fits any
+(fn value_switch? [node]
+  (let [parent (node:parent)
+        t (and parent (parent:type))]
+    (if (or (= t :block) (= t :if_statement) (= t :for_statement)
+            (= t :while_statement) (= t :labeled_statement)
+            (= t :expression_statement) (= t :defer_statement)
+            (= t :errdefer_statement))
+        false
+        (= t :switch_case)
+        (value_switch? (parent:parent))
+        true)))
+
+;; v, or another name when the function already has a v
+(fn capture_name [switch fn_node]
+  (let [taken (scope_names switch)]
+    (fn walk [node]
+      (each [child name (node:iter_children)]
+        (if (= name :member) nil
+            (= (child:type) :identifier) (tset taken (text_of child) true)
+            (walk child))))
+
+    (walk fn_node)
+    (accumulate [found nil _ n (ipairs [:v :payload :v2 :v3 :v4 :v5])]
+      (or found (when (not (. taken n)) n)))))
+
+(fn prong_lines [f value? capture]
+  (let [tag (.. "." f.name " => ")]
+    (if value? [(.. tag "@panic(\"todo\"),")] (no_value? f) [(.. tag "{},")]
+        [(.. tag "|" capture "| {") (.. "    _ = " capture ";") "},"])))
+
+(fn zig_fill_switch []
+  (let [fn_node (scope_at (current_node))
+        switch (switch_at (current_node))
+        operand (and switch (switch_operand switch))
+        container (and operand
+                       (or (operand_container fn_node operand)
+                           (zls_container operand)))
+        missing (and container (missing_tags switch container))]
+    (if (not switch) (vim.notify "not in a switch" vim.log.levels.WARN)
+        (not container) (vim.notify (.. "no union or enum in this file for "
+                                       (text_of operand))
+                                   vim.log.levels.WARN)
+        (not missing) (vim.notify "not a tagged union or enum"
+                                 vim.log.levels.WARN)
+        (= 0 (length missing)) (vim.notify "no tags missing")
+        (let [open (child_of_type switch "{")
+              close (switch:child (- (switch:child_count) 1))
+              last (close:prev_sibling)
+              cases (icollect [c (switch:iter_children)]
+                      (when (= (c:type) :switch_case) c))
+              last_case (. cases (length cases))
+              indent (.. (line_indent (switch:start)) "    ")
+              value? (value_switch? switch)
+              capture (capture_name switch fn_node)
+              lines []
+              (or_ oc) (open:end_)
+              (er ec) (last:end_)
+              (cr cc) (close:start)]
+          (each [_ f (ipairs missing)]
+            (each [_ line (ipairs (prong_lines f value? capture))]
+              (table.insert lines (.. indent line))))
+          (when (nonexhaustive? container)
+            (table.insert lines
+                          (.. indent "_ => "
+                              (if value? "@panic(\"todo\")," "{},"))))
+          (if (= or_ cr)
+              ;; { .a => 1 } on one line, each prong goes on its own
+              (let [old (icollect [_ c (ipairs cases)]
+                          (.. indent (text_of c) ","))]
+                (vim.api.nvim_buf_set_text 0 or_ oc cr cc
+                                           (vim.split (.. "\n"
+                                                          (table.concat (vim.list_extend old
+                                                                                         lines)
+                                                                        "\n")
+                                                          "\n" (indent:sub 5))
+                                                      "\n")))
+              (do
+                ;; the brace is after the last prong, edit it first
+                (vim.api.nvim_buf_set_text 0 er ec cr cc
+                                           (vim.split (.. "\n"
+                                                          (table.concat lines
+                                                                        "\n")
+                                                          "\n" (indent:sub 5))
+                                                      "\n"))
+                (when (and last_case
+                           (not= (: (last_case:next_sibling) :type) ","))
+                  (let [(lr lc) (last_case:end_)]
+                    (insert_text lr lc ",")))))))))
+
+;; while listing there is no zls, an operand it would have to look up shows
+;; the action anyway. a call or an operand of a plain type does not
+(fn switch_actions [fn_node node]
+  (let [switch (switch_at node)
+        operand (and switch (switch_operand switch))
+        (_ other) (if switch (switch_tags switch) (values nil true))
+        (container type) (if (and (not other) operand)
+                             (operand_container fn_node operand))
+        missing (and container (missing_tags switch container))]
+    (if (and (not other) operand (not= (operand:type) :call_expression)
+             (not (and type (not container) (plain_type? type)))
+             (or (not container) (and missing (< 0 (length missing)))))
+        [{:title :Fill_Switch :action zig_fill_switch}]
+        [])))
+
 (local null_ls (require :null-ls))
 
 ;; the function actions only show up with the cursor in a function, and
@@ -997,7 +1774,10 @@
                     {:title (.. (if (param_index params name) :Remove_ :Add_)
                                 label)
                      :action #(zig_toggle_param name type)}))
-    actions))
+    (when (method? fn_node)
+      (vim.list_extend actions (self_actions fn_node)))
+    (vim.list_extend actions (defer_actions fn_node node))
+    (vim.list_extend actions (switch_actions fn_node node))))
 
 ;; Cascade_ shows up when types inside have no method yet
 (fn method_actions [container]
@@ -1016,6 +1796,443 @@
                        :action #(zig_cascade_method method)})))
     actions))
 
+;; pub on a declaration, Pub_Needed for what a type shows outside, and
+;; Move_To_File for a struct of the file
+; const Machine = struct { .. };
+;
+; // Move_To_File
+;
+; // Machine.zig, the struct as a file
+; const Machine = @This();
+;
+; const std = @import("std");
+; const Ast = @import("main.zig").Ast;
+;
+; gpa: std.mem.Allocator,
+; ..
+;
+; // main.zig
+; const Machine = @import("Machine.zig");
+(fn decl? [node]
+  (or (= (node:type) :function_declaration)
+      (= (node:type) :variable_declaration)))
+
+;; a fn or const of a type or of the file, the ones that can be pub
+(fn member_decl? [node]
+  (let [parent (node:parent)]
+    (and (decl? node) parent
+         (or (= (parent:type) :source_file) (. containers (parent:type))) true)))
+
+(fn decl_name [decl]
+  (if (= (decl:type) :function_declaration) (field decl :name)
+      (decl:named_child 0)))
+
+(fn pub? [decl src]
+  (vim.startswith (vim.treesitter.get_node_text decl (or src 0)) "pub "))
+
+;; the member under the cursor. in the fields of a type there is none
+(fn pub_decl_at [node]
+  (var n node)
+  (var found nil)
+  (while (and n (not found))
+    (if (member_decl? n) (set found n)
+        (and (not= n node) (. containers (n:type))) (set n nil)
+        (set n (n:parent))))
+  found)
+
+;; the decls in a type that are not pub, and in the types it holds
+(fn private_decls [container src]
+  (let [out []]
+    (fn walk [node]
+      (each [child (node:iter_children)]
+        (when (decl? child)
+          (when (not (pub? child src))
+            (table.insert out child))
+          (let [value (decl_init child)]
+            (when (and value (. containers (value:type)))
+              (walk value))))))
+
+    (walk container)
+    out))
+
+;; from the bottom, so the positions above still hold
+(fn add_pubs [buf decls]
+  (let [starts (icollect [_ d (ipairs decls)] [(d:start)])]
+    (table.sort starts
+                (fn [a b]
+                  (or (> (. a 1) (. b 1))
+                      (and (= (. a 1) (. b 1)) (> (. a 2) (. b 2))))))
+    (each [_ [r c] (ipairs starts)]
+      (vim.api.nvim_buf_set_text buf r c r c ["pub "]))))
+
+;; where zls sees the name used, every file. as in edit_callers the first
+;; request is what makes zls look in other files, with retry a list with
+;; only this file is asked for again
+(fn references [decl retry]
+  (let [name (decl_name decl)
+        (row col) (name:start)
+        line (. (vim.api.nvim_buf_get_lines 0 row (+ row 1) false) 1)
+        uri (vim.uri_from_bufnr 0)
+        found []]
+    (each [_ client (ipairs (vim.lsp.get_clients {:bufnr 0 :name :zls}))]
+      (let [req {:textDocument (vim.lsp.util.make_text_document_params 0)
+                 :position {:line row
+                            :character (vim.str_utfindex line
+                                                         client.offset_encoding
+                                                         col false)}
+                 :context {:includeDeclaration false}}
+            ask #(let [res (client:request_sync :textDocument/references req
+                                                2000 0)]
+                   (or (and res res.result) []))
+            first (ask)
+            refs (if (and retry (: (vim.iter first) :all #(= $.uri uri)))
+                     (do
+                       (vim.wait 300)
+                       (ask))
+                     first)]
+        (each [_ loc (ipairs refs)]
+          (table.insert found {:uri loc.uri :line loc.range.start.line}))))
+    found))
+
+;; the other zig files of the project, from the dir with build.zig down
+(fn project_files [file]
+  (let [root (or (vim.fs.root file :build.zig) (vim.fs.dirname file))
+        skip #(let [base (vim.fs.basename $1)]
+                (not (or (= base :.zig-cache) (= base :zig-out)
+                         (vim.startswith base "."))))]
+    (icollect [name kind (vim.fs.dir root {:depth 20 : skip})]
+      (let [path (vim.fs.joinpath root name)]
+        (when (and (= kind :file) (vim.endswith name :.zig) (not= path file))
+          path)))))
+
+(fn member_names_of [node src out]
+  (each [child fname (node:iter_children)]
+    (if (= fname :member)
+        (tset out (vim.treesitter.get_node_text child src) true)
+        (member_names_of child src out)))
+  out)
+
+;; every x.name and .name in the files that @import this one, name to the
+;; file. what another file reaches of this one is among them
+(fn used_outside [file]
+  (let [file (vim.fs.normalize file)
+        out {}]
+    (each [_ path (ipairs (project_files file))]
+      (let [fd (io.open path)
+            text (and fd (fd:read :*a))]
+        (when fd (fd:close))
+        (when (and text
+                   (accumulate [hit false rel (text:gmatch "@import%s*%(%s*\"([^\"]+)\"")]
+                     (or hit
+                         (= file
+                            (vim.fs.normalize (vim.fs.joinpath (vim.fs.dirname path)
+                                                               rel))))))
+          (let [root (: (. (: (vim.treesitter.get_string_parser text :zig)
+                              :parse) 1) :root)]
+            (each [name (pairs (member_names_of root text {}))]
+              (when (not (. out name))
+                (tset out name path)))))))
+    out))
+
+(fn zig_add_pub []
+  (let [decl (pub_decl_at (current_node))]
+    (when decl
+      (add_pubs 0 [decl]))))
+
+;; std finds these by name, no reference shows
+(local std_hooks {:format true
+                  :jsonStringify true
+                  :jsonParse true
+                  :main true
+                  :std_options true
+                  :panic true})
+
+(fn zig_remove_pub []
+  (let [decl (pub_decl_at (current_node))
+        name (and decl (text_of (decl_name decl)))
+        uri (vim.uri_from_bufnr 0)
+        ref (and decl (not (. std_hooks name))
+                 (: (vim.iter (references decl true)) :find #(not= $.uri uri)))
+        outside #(. (used_outside (vim.api.nvim_buf_get_name 0)) name)
+        other (if ref (vim.uri_to_fname ref.uri)
+                  (and decl (not (. std_hooks name))) (outside))]
+    (when decl
+      (if (. std_hooks name)
+          (vim.notify (.. "std looks " name " up by name, left pub")
+                      vim.log.levels.WARN)
+          other
+          (vim.notify (.. name " is used in " (vim.fs.basename other)
+                          ", left pub")
+                      vim.log.levels.WARN)
+          (let [(r c) (decl:start)
+                len (length (: (text_of decl) :match "^pub%s+"))]
+            (vim.api.nvim_buf_set_text 0 r c r (+ c len) [""]))))))
+
+;; a decl another file reaches as x.name gets pub, the type too. uses in
+;; this file never need it
+(fn zig_pub_needed []
+  (let [container (container_at (current_node))
+        used (used_outside (vim.api.nvim_buf_get_name 0))
+        parent (container:parent)
+        own (and (= (parent:type) :variable_declaration) (not (pub? parent))
+                 parent)
+        needed (if (and own (. used (text_of (decl_name own)))) [own] [])]
+    (each [_ decl (ipairs (private_decls container))]
+      (when (. used (text_of (decl_name decl)))
+        (table.insert needed decl)))
+    (add_pubs 0 needed)
+    (vim.notify (.. "made " (length needed) " pub"))))
+
+;; the struct of the file the cursor is in, packed and extern ones can not
+;; be a file
+(fn movable_struct [node]
+  (var n node)
+  (while (and n (n:parent) (not= (: (n:parent) :type) :source_file))
+    (set n (n:parent)))
+  (let [value (and n (n:parent) (= (n:type) :variable_declaration)
+                   (decl_init n))]
+    (when (and value (= (value:type) :struct_declaration)
+               (vim.startswith (text_of value) :struct))
+      n)))
+
+;; names a node uses, without .member and the names of fields, fns,
+;; params and consts
+(fn names_used [node src out]
+  (each [child fname (node:iter_children)]
+    (if (= (child:type) :identifier)
+        (when (not (or (= fname :member) (= fname :name)
+                       (and (= (node:type) :variable_declaration)
+                            (child:equal (node:named_child 0)))))
+          (tset out (vim.treesitter.get_node_text child src) true))
+        (names_used child src out)))
+  out)
+
+;; the name a.b(..).c starts with
+(fn first_name [node src]
+  (case (and node (node:type))
+    :identifier (vim.treesitter.get_node_text node src)
+    :field_expression (first_name (field node :object) src)
+    :call_expression (first_name (field node :function) src)))
+
+;; the names after a dot, x.name and .name(..), what one file can use of
+;; another. std.x and the like are left out, `skip` has the imports
+(fn member_names [node src skip out]
+  (each [child fname (node:iter_children)]
+    (if (= fname :member)
+        (when (not (. skip (first_name (field node :object) src)))
+          (tset out (vim.treesitter.get_node_text child src) true))
+        (member_names child src skip out)))
+  out)
+
+(fn top_decls [root]
+  (collect [child (root:iter_children)]
+    (when (member_decl? child)
+      (values (text_of (decl_name child)) child))))
+
+;; @import("..") and what only names those, std.mem.Allocator or
+;; std.ArrayList(u8), go to the new file as they are
+(fn import? [decl decls]
+  (let [value (decl_init decl)
+        text (and value (text_of value))]
+    (if (not value)
+        false
+        (text:match "^@import%(")
+        true
+        (and (not (text:find "@This" 1 true))
+             (or (= (value:type) :identifier)
+                 (= (value:type) :field_expression)
+                 (= (value:type) :call_expression)))
+        (accumulate [ok true n (pairs (names_used value 0 {}))]
+          (and ok (. decls n) (import? (. decls n) decls)))
+        false)))
+
+;; which top level decls the body copies and which it imports from this
+;; file. names the body declares itself are its own
+(fn needed_decls [body decls name own]
+  (let [copy {}
+        import {}]
+    (fn need [names]
+      (each [n (pairs names)]
+        (let [d (. decls n)]
+          (when (and d (not= n name) (not (. copy n)) (not (. import n)))
+            (if (import? d decls)
+                (do
+                  (tset copy n true)
+                  (need (names_used (decl_init d) 0 {})))
+                (tset import n true))))))
+
+    (need (collect [n (pairs (names_used body 0 {}))]
+            (when (not (?. own n :decl))
+              (values n true))))
+    (values copy import)))
+
+;; the fields, fns and consts a struct has, :decl for the last two
+(fn own_names [value]
+  (collect [child (value:iter_children)]
+    (let [name (if (= (child:type) :container_field) (field child :name)
+                   (decl? child) (decl_name child))]
+      (when name
+        (values (text_of name) {:decl (decl? child)})))))
+
+;; the /// lines right above a decl, as rows
+(fn doc_rows [decl]
+  (let [rows []
+        (dr) (decl:start)]
+    (var prev (decl:prev_sibling))
+    (var row dr)
+    (while (and prev (= (prev:type) :comment)
+                (vim.startswith (text_of prev) "///") (= (+ (prev:start) 1) row))
+      (set row (prev:start))
+      (table.insert rows 1 row)
+      (set prev (prev:prev_sibling)))
+    rows))
+
+;; the lines between { and }, one indent less
+(fn body_lines [value]
+  (let [open (child_of_type value "{")
+        close (accumulate [last nil child (value:iter_children)]
+                (if (= (child:type) "}") child last))
+        (_ _ ob) (open:end_)
+        (_ _ cb) (close:start)
+        lines (vim.split (: (table.concat (vim.api.nvim_buf_get_lines 0 0 -1
+                                                                      false)
+                                          "\n")
+                            :sub (+ ob 1) cb) "\n")
+        indent (.. (line_indent (value:start)) "    ")]
+    (when (and (> (length lines) 0) (= (vim.trim (. lines 1)) ""))
+      (table.remove lines 1))
+    (when (and (> (length lines) 0) (= (vim.trim (. lines (length lines))) ""))
+      (table.remove lines))
+    (icollect [_ line (ipairs lines)]
+      (if (vim.startswith line indent) (line:sub (+ (length indent) 1))
+          (vim.trim line)))))
+
+;; why the struct can not go, or nil: a var of this file would be two vars,
+;; and a name it brings along must not be one of the struct's own
+(fn unmovable [name copy import decls own]
+  (accumulate [why nil _ names (ipairs [copy import])]
+    (or why (accumulate [w nil n (pairs names)]
+              (or w (if (child_of_type (. decls n) :var)
+                        (.. name " uses the var " n
+                            " of this file, left as it is")
+                        (. own n)
+                        (.. n " is a name of this file and of " name
+                            ", left as it is")))))))
+
+;; Name.zig next to this file. the body uses what this file imports, copied,
+;; and its other types through @import of this file. what one file uses of
+;; the other gets pub, then this buffer is saved so both are on disk for zls
+;; and zig build
+(fn zig_move_to_file []
+  (let [decl (movable_struct (current_node))
+        name (text_of (decl_name decl))
+        file (vim.api.nvim_buf_get_name 0)
+        path (vim.fs.joinpath (vim.fs.dirname file) (.. name :.zig))
+        root (decl:parent)
+        own (own_names (decl_init decl))
+        all (top_decls root)
+        (copy import) (needed_decls (decl_init decl) all name own)
+        why (unmovable name copy import all own)]
+    (if (vim.uv.fs_stat path)
+        (vim.notify (.. path " already exists") vim.log.levels.WARN)
+        why
+        (vim.notify why vim.log.levels.WARN)
+        (let [docs (icollect [_ r (ipairs (doc_rows decl))]
+                     (pick-values 1
+                                  (: (. (vim.api.nvim_buf_get_lines 0 r (+ r 1)
+                                                                    false)
+                                        1)
+                                     :gsub "^%s*///" "//!")))
+              doc_start (. (doc_rows decl) 1)
+              head (icollect [child (root:iter_children)]
+                     (let [n (and (member_decl? child)
+                                  (text_of (decl_name child)))]
+                       (if (. copy n)
+                           (pick-values 1
+                                        (: (text_of child) :gsub "^pub%s+" ""))
+                           (. import n)
+                           (.. "const " n " = @import(\""
+                               (vim.fs.basename file) "\")." n ";"))))
+              lines (vim.split (table.concat [(.. "const " name " = @This();")
+                                              (unpack head)]
+                                             "\n")
+                               "\n")
+              _ (when (> (length head) 0) (table.insert lines 2 ""))
+              start (+ (length lines) 1)
+              _ (table.insert lines "")
+              _ (vim.list_extend lines (body_lines (decl_init decl)))
+              text (table.concat lines "\n")
+              new_root (: (. (: (vim.treesitter.get_string_parser text :zig)
+                                :parse) 1) :root)]
+          (replace_node decl
+                        (.. (if (pub? decl) "pub " "") "const " name
+                            " = @import(\"" name ".zig\");"))
+          (let [parser (vim.treesitter.get_parser 0 :zig)
+                old_root (: (. (parser:parse) 1) :root)
+                decls (top_decls old_root)
+                ;; Name is an @import now, Name.x still means the new file
+                imports (collect [n d (pairs decls)]
+                          (when (and (not= n name) (import? d decls))
+                            (values n true)))
+                used_here (member_names old_root 0 imports {})
+                used_there (member_names new_root text copy {})
+                new_pubs (icollect [_ d (ipairs (private_decls new_root text))]
+                           (when (and (>= (d:start) start)
+                                      (. used_here
+                                         (vim.treesitter.get_node_text (decl_name d)
+                                                                       text)))
+                             d))
+                old_pubs []]
+            (each [n (pairs import)]
+              (when (not (pub? (. decls n)))
+                (table.insert old_pubs (. decls n))))
+            ;; x.name in the body can be on any type of this file, a field's
+            ;; type of a field's type too
+            (each [n d (pairs decls)]
+              (let [value (decl_init d)]
+                (when (and (not= n name) value (. containers (value:type)))
+                  (each [_ inner (ipairs (private_decls value))]
+                    (when (. used_there (text_of (decl_name inner)))
+                      (table.insert old_pubs inner))))))
+            (add_pubs 0 old_pubs)
+            (when doc_start
+              (vim.api.nvim_buf_set_lines 0 doc_start
+                                          (+ doc_start (length docs)) false []))
+            ;; the same from the bottom on the lines of the new file
+            (table.sort new_pubs #(> ($1:start) ($2:start)))
+            (each [_ d (ipairs new_pubs)]
+              (let [(r c) (d:start)
+                    line (. lines (+ r 1))]
+                (tset lines (+ r 1)
+                      (.. (line:sub 1 c) "pub " (line:sub (+ c 1))))))
+            ;; the doc comment of the decl is the file's now
+            (vim.fn.writefile (if (= 0 (length docs)) lines
+                                  (doto docs
+                                    (table.insert "")
+                                    (vim.list_extend lines)))
+                              path)
+            ;; one line bodies come out as they were
+            (pcall #(: (vim.system [:zig :fmt path]) :wait))
+            (vim.cmd "silent update")
+            (vim.notify (.. "moved " name " to " name ".zig, "
+                            (+ (length old_pubs) (length new_pubs)) " made pub")))))))
+
+;; Add_Pub or Remove_Pub on the declaration, Pub_Needed in a type with
+;; decls that are not pub, Move_To_File in a struct of the file
+(fn pub_actions [node container]
+  (let [decl (pub_decl_at node)
+        actions []]
+    (when decl
+      (table.insert actions
+                    (if (pub? decl)
+                        {:title :Remove_Pub :action zig_remove_pub}
+                        {:title :Add_Pub :action zig_add_pub})))
+    (when (and container (> (length (private_decls container)) 0))
+      (table.insert actions {:title :Pub_Needed :action zig_pub_needed}))
+    (when (and node (movable_struct node))
+      (table.insert actions {:title :Move_To_File :action zig_move_to_file}))
+    actions))
+
 (fn zig_actions [params]
   (let [node (node_at params)
         fn_node (fn_at node)
@@ -1026,11 +2243,19 @@
                  {:title (.. :Toggle_OrganiseImports
                              (if vim.g.zig_organise_imports ": On" ": Off"))
                   :action #(zig_toggle :zig_organise_imports "organise imports")}]]
-    (let [actions (if (and fn_node (field fn_node :body))
+    (let [test (and (not fn_node)
+                    (find_ancestor_by_type node :test_declaration))
+          actions (if (and fn_node (field fn_node :body))
                       (fn_actions fn_node node)
+                      test
+                      (doto (defer_actions test node)
+                        (vim.list_extend (switch_actions test node)))
                       [])]
       (when (and container (generates? container))
-        (vim.list_extend actions (method_actions container)))
+        (vim.list_extend actions (method_actions container))
+        (when (= (container:type) :struct_declaration)
+          (vim.list_extend actions (struct_actions container))))
+      (vim.list_extend actions (pub_actions node container))
       (vim.list_extend actions toggles))))
 
 ;; this file runs for every zig buffer, the source is global
