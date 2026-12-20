@@ -308,7 +308,8 @@
     (when (= (child:type) :identifier) (text_of child))))
 
 (fn merge [existing found]
-  (let [seen (collect [_ n (ipairs existing)] n true)
+  (let [seen (collect [_ n (ipairs existing)] n
+               true)
         out (icollect [_ n (ipairs existing)] n)]
     (each [_ n (ipairs found)]
       (when (not (. seen n))

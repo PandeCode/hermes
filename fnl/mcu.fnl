@@ -265,7 +265,9 @@
                      (string.format "rtt server start %d %d" config.rtt.port
                                     config.rtt.channel))
             (rtt_connect))
-          (set rtt.up (if found true false))))))
+          (set rtt.up (if found
+                          true
+                          false))))))
 
 (fn rtt_close []
   (when rtt.tcp

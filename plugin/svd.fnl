@@ -10,8 +10,7 @@
 
 (fn number [s]
   (when s
-    (tonumber (if (s:match "^0[xX]") (s:sub 3) s)
-              (if (s:match "^0[xX]") 16 10))))
+    (tonumber (if (s:match "^0[xX]") (s:sub 3) s) (if (s:match "^0[xX]") 16 10))))
 
 (fn clean [s]
   (when s

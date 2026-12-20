@@ -82,7 +82,8 @@
     (if (= 1 vim.g.parinfer_enabled)
         (.. "%#ParinferOn#" icon " ()%*")
         (if lisp?
-            (.. "%#ParinferOff#" icon " ()%*") ""))))
+            (.. "%#ParinferOff#" icon " ()%*")
+            ""))))
 
 (fn selection-size [m]
   (if (vim.tbl_contains [:v :V "\022"] m)
@@ -107,8 +108,7 @@
 
 (fn recording []
   (let [reg (vim.fn.reg_recording)]
-    (if (= reg "") ""
-        (shl :WarningMsg (.. " (•_•) @" reg)))))
+    (if (= reg "") "" (shl :WarningMsg (.. " (•_•) @" reg)))))
 
 ;; only while matches are highlighted, and capped, since it searches the
 ;; whole buffer on every redraw
