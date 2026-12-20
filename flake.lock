@@ -1,26 +1,5 @@
 {
   "nodes": {
-    "flake-parts": {
-      "inputs": {
-        "nixpkgs-lib": [
-          "neovim-nightly-overlay",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1796169493,
-        "narHash": "sha256-Ljl9I/IJyDOIfWQtXod8f81JnDgc4HoveQrobekrtX4=",
-        "owner": "hercules-ci",
-        "repo": "flake-parts",
-        "rev": "63bf28d1422cb81de4e64a29cb4c7b92ca5d97fc",
-        "type": "github"
-      },
-      "original": {
-        "owner": "hercules-ci",
-        "repo": "flake-parts",
-        "type": "github"
-      }
-    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -42,11 +21,9 @@
     "grub-foundry-theme": {
       "inputs": {
         "nixpkgs": [
-          "nixbuilds",
           "nixpkgs"
         ],
         "nixutils": [
-          "nixbuilds",
           "nixutils"
         ]
       },
@@ -67,12 +44,10 @@
     "ixx": {
       "inputs": {
         "flake-utils": [
-          "nixbuilds",
           "search",
           "flake-utils"
         ],
         "nixpkgs": [
-          "nixbuilds",
           "search",
           "nixpkgs"
         ]
@@ -92,48 +67,9 @@
         "type": "github"
       }
     },
-    "neovim-nightly-overlay": {
-      "inputs": {
-        "flake-parts": "flake-parts",
-        "neovim-src": "neovim-src",
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797206559,
-        "narHash": "sha256-V58Cfk1zLl6cM/1fVMsQffF9zxWTW1N/c5cHWML5/1U=",
-        "owner": "nix-community",
-        "repo": "neovim-nightly-overlay",
-        "rev": "45f0074c6090ce9037e06e377de0d5f74044cc0c",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "repo": "neovim-nightly-overlay",
-        "type": "github"
-      }
-    },
-    "neovim-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797185822,
-        "narHash": "sha256-h8KlyyDQ+O7etZzyAmTmUEyIvdlJLCS/8NCkC9nRawc=",
-        "owner": "neovim",
-        "repo": "neovim",
-        "rev": "37e2ee4b26875d3327f0e232ac91d86fefa9b70e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "neovim",
-        "repo": "neovim",
-        "type": "github"
-      }
-    },
     "nix-index-database": {
       "inputs": {
         "nixpkgs": [
-          "nixbuilds",
           "search",
           "nixpkgs"
         ]
@@ -152,36 +88,13 @@
         "type": "github"
       }
     },
-    "nixbuilds": {
-      "inputs": {
-        "grub-foundry-theme": "grub-foundry-theme",
-        "nixpkgs": "nixpkgs",
-        "nixutils": "nixutils",
-        "sddm-foundry-theme": "sddm-foundry-theme",
-        "search": "search",
-        "zig-overlay": "zig-overlay"
-      },
-      "locked": {
-        "lastModified": 1797219115,
-        "narHash": "sha256-vyFMRUGxr0ZG3RJOsP0vF9X9BbGMbPpRrIe19Cwy0I8=",
-        "owner": "PandeCode",
-        "repo": "nixbuilds",
-        "rev": "81e423eba5ab25a7f6e6192864a7b9439f9d9319",
-        "type": "github"
-      },
-      "original": {
-        "owner": "PandeCode",
-        "repo": "nixbuilds",
-        "type": "github"
-      }
-    },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1796840808,
-        "narHash": "sha256-/BtPGTioJrhfoKmAmXocXl74Wx/yhWGm0HCiJ/Fvmmk=",
-        "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+        "lastModified": 1797460341,
+        "narHash": "sha256-vaHcLEvJYSWZxA8JACbMyoInlrige/XJbC8mJBsitds=",
+        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1139489.a349d4b3ce42/nixexprs.tar.zst"
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1143916.23bf3288d87f/nixexprs.tar.zst"
       },
       "original": {
         "type": "tarball",
@@ -207,27 +120,6 @@
     "nixutils": {
       "inputs": {
         "nixpkgs": [
-          "nixbuilds",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1793478504,
-        "narHash": "sha256-5LeCoWJ3N/SuzAdg231aKmqskri9JYEQj3dGSQa38Iw=",
-        "owner": "PandeCode",
-        "repo": "nixutils",
-        "rev": "e86c4b95fc6b3da847b8ec74dd09752a3e1da9db",
-        "type": "github"
-      },
-      "original": {
-        "owner": "PandeCode",
-        "repo": "nixutils",
-        "type": "github"
-      }
-    },
-    "nixutils_2": {
-      "inputs": {
-        "nixpkgs": [
           "nixpkgs"
         ]
       },
@@ -247,23 +139,20 @@
     },
     "root": {
       "inputs": {
-        "neovim-nightly-overlay": "neovim-nightly-overlay",
-        "nixbuilds": "nixbuilds",
-        "nixpkgs": [
-          "nixbuilds",
-          "nixpkgs"
-        ],
-        "nixutils": "nixutils_2"
+        "grub-foundry-theme": "grub-foundry-theme",
+        "nixpkgs": "nixpkgs",
+        "nixutils": "nixutils",
+        "sddm-foundry-theme": "sddm-foundry-theme",
+        "search": "search",
+        "zig-overlay": "zig-overlay"
       }
     },
     "sddm-foundry-theme": {
       "inputs": {
         "nixpkgs": [
-          "nixbuilds",
           "nixpkgs"
         ],
         "nixutils": [
-          "nixbuilds",
           "nixutils"
         ]
       },
@@ -335,21 +224,18 @@
     },
     "zig-overlay": {
       "inputs": {
-        "flake-compat": [
-          "nixbuilds"
-        ],
+        "flake-compat": [],
         "nixpkgs": [
-          "nixbuilds",
           "nixpkgs"
         ],
         "systems": "systems_2"
       },
       "locked": {
-        "lastModified": 1796818834,
-        "narHash": "sha256-6iNjZTzyd4rRB8qVGKGBS4MzaYAeIl2LhOYf2XaT2Rs=",
+        "lastModified": 1797639948,
+        "narHash": "sha256-Bc7vORtZpp8N4iLAgAnebBNOxWv3vNm7TshzNVEhBuc=",
         "owner": "mitchellh",
         "repo": "zig-overlay",
-        "rev": "4772ea4aa2fe554f2cd1333c8d0ef07873cdfafd",
+        "rev": "040be05efa74c910a69f1a0a48b647c98a48e5fa",
         "type": "github"
       },
       "original": {
