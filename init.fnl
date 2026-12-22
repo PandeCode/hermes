@@ -18,6 +18,11 @@
 (include :fnl.keymaps)
 (include :fnl.autocmds)
 
+;; plenary still calls it, and nvim 0.14 answers with a popup. nonnil is its new
+;; name. TODO: drop this once plenary has moved on
+(when vim.nonnil
+  (set vim.F.if_nil vim.nonnil))
+
 (include :fnl.plugins)
 
 (include :fnl.theme)

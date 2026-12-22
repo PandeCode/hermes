@@ -628,13 +628,17 @@ package.preload["fnl.autocmds"] = package.preload["fnl.autocmds"] or function(..
   return vim.api.nvim_create_autocmd({"BufReadPre", "BufNewFile"}, {pattern = "*.pdf", callback = _78_})
 end
 require("fnl.autocmds")
+if vim.nonnil then
+  vim.F.if_nil = vim.nonnil
+else
+end
 package.preload["fnl.plugins"] = package.preload["fnl.plugins"] or function(...)
   vim.cmd("packadd nvim.undotree")
   vim.cmd("packadd nvim.difftool")
   require("oil").setup((nil or {}))
   vim.keymap.set("n", "-", "<cmd>Oil<CR>", {noremap = true, desc = "Open Parent Directory"})
   vim.keymap.set("n", "<leader>-", "<cmd>Oil .<CR>", {noremap = true, desc = "Open nvim root directory"})
-  local function _88_(args)
+  local function _89_(args)
     if pcall(vim.treesitter.start, args.buf) then
       vim.bo[args.buf]["indentexpr"] = "v:lua.require'nvim-treesitter'.indentexpr()"
       return nil
@@ -642,64 +646,64 @@ package.preload["fnl.plugins"] = package.preload["fnl.plugins"] or function(...)
       return nil
     end
   end
-  vim.api.nvim_create_autocmd("FileType", {group = vim.api.nvim_create_augroup("treesitter_start", {}), callback = _88_})
+  vim.api.nvim_create_autocmd("FileType", {group = vim.api.nvim_create_augroup("treesitter_start", {}), callback = _89_})
   local ts_ctx = require("treesitter-context")
   ts_ctx.setup({enable = true, multiwindow = true})
-  local function _90_()
+  local function _91_()
     if vim.wo.diff then
       return vim.cmd(("normal! " .. vim.v.count1 .. "[c"))
     else
       return ts_ctx.go_to_context(vim.v.count1)
     end
   end
-  vim.keymap.set("n", "[c", _90_, {silent = true})
+  vim.keymap.set("n", "[c", _91_, {silent = true})
   local ts_obj = require("nvim-treesitter-textobjects")
   ts_obj.setup({select = {lookahead = true}, move = {set_jumps = true}})
   local ts_select = require("nvim-treesitter-textobjects.select")
   local ts_move = require("nvim-treesitter-textobjects.move")
   local ts_swap = require("nvim-treesitter-textobjects.swap")
   for key, capture in pairs({aa = "@parameter.outer", ia = "@parameter.inner", af = "@function.outer", ["if"] = "@function.inner", ac = "@class.outer", ic = "@class.inner"}) do
-    local function _92_()
+    local function _93_()
       return ts_select.select_textobject(capture, "textobjects")
     end
-    vim.keymap.set({"x", "o"}, key, _92_)
+    vim.keymap.set({"x", "o"}, key, _93_)
   end
-  for key, _93_ in pairs({["]m"] = {"goto_next_start", "@function.outer"}, ["]]"] = {"goto_next_start", "@class.outer"}, ["]M"] = {"goto_next_end", "@function.outer"}, ["]["] = {"goto_next_end", "@class.outer"}, ["[m"] = {"goto_previous_start", "@function.outer"}, ["[["] = {"goto_previous_start", "@class.outer"}, ["[M"] = {"goto_previous_end", "@function.outer"}, ["[]"] = {"goto_previous_end", "@class.outer"}}) do
-    local move = _93_[1]
-    local capture = _93_[2]
-    local function _94_()
+  for key, _94_ in pairs({["]m"] = {"goto_next_start", "@function.outer"}, ["]]"] = {"goto_next_start", "@class.outer"}, ["]M"] = {"goto_next_end", "@function.outer"}, ["]["] = {"goto_next_end", "@class.outer"}, ["[m"] = {"goto_previous_start", "@function.outer"}, ["[["] = {"goto_previous_start", "@class.outer"}, ["[M"] = {"goto_previous_end", "@function.outer"}, ["[]"] = {"goto_previous_end", "@class.outer"}}) do
+    local move = _94_[1]
+    local capture = _94_[2]
+    local function _95_()
       return ts_move[move](capture, "textobjects")
     end
-    vim.keymap.set({"n", "x", "o"}, key, _94_)
+    vim.keymap.set({"n", "x", "o"}, key, _95_)
   end
-  local function _95_()
+  local function _96_()
     return ts_swap.swap_next("@parameter.inner")
   end
-  vim.keymap.set("n", "<leader>a", _95_)
-  local function _96_()
+  vim.keymap.set("n", "<leader>a", _96_)
+  local function _97_()
     return ts_swap.swap_previous("@parameter.inner")
   end
-  vim.keymap.set("n", "<leader>A", _96_)
+  vim.keymap.set("n", "<leader>A", _97_)
   vim.keymap.set("n", "<c-space>", "van", {remap = true})
   vim.keymap.set("x", "<c-space>", "an", {remap = true})
   vim.keymap.set("x", "<M-space>", "in", {remap = true})
   require("snacks").setup({bigfile = {enabled = true}, dashboard = {enabled = false}, explorer = {enabled = true}, indent = {enabled = true}, input = {enabled = true}, picker = {enabled = true}, notifier = {enabled = false}, quickfile = {enabled = true}, scope = {enabled = true}, scroll = {enabled = true}, statuscolumn = {enabled = true}, words = {enabled = true}})
   local function sk(c)
-    local function _97_()
+    local function _98_()
       return Snacks.picker[c]()
     end
-    return _97_
-  end
-  local function _98_()
-    return vim.cmd("Noice dismiss")
+    return _98_
   end
   local function _99_()
+    return vim.cmd("Noice dismiss")
+  end
+  local function _100_()
     return vim.cmd("Noice snacks")
   end
-  for _, v in ipairs({{"<leader>ff", sk("files"), "Find Files"}, {"<leader>fr", sk("grep"), "Grep"}, {"<leader>fm", sk("marks"), "Marks"}, {"<leader>fn", sk("man"), "Man"}, {"<leader><space>", sk("smart"), "Smart Find Files"}, {"<leader>fb", sk("buffers"), "Buffers"}, {"<leader>ch", sk("cliphist"), "cliphist"}, {"<leader>fll", sk("loclist"), "loclist"}, {"<leader>fq", sk("qflist"), "qflist"}, {"<leader>fld", sk("lsp_declarations"), "lsp_declarations"}, {"<leader>fle", sk("lsp_definitions"), "lsp_definitions"}, {"<leader>fli", sk("lsp_implementations"), "lsp_implementations"}, {"<leader>flr", sk("lsp_references"), "lsp_references"}, {"<leader>fls", sk("lsp_symbols"), "lsp_symbols"}, {"<leader>nh", _98_, "Notifier Hide"}, {"<leader>ns", _99_, "Notifier Show"}}) do
+  for _, v in ipairs({{"<leader>ff", sk("files"), "Find Files"}, {"<leader>fr", sk("grep"), "Grep"}, {"<leader>fm", sk("marks"), "Marks"}, {"<leader>fn", sk("man"), "Man"}, {"<leader><space>", sk("smart"), "Smart Find Files"}, {"<leader>fb", sk("buffers"), "Buffers"}, {"<leader>ch", sk("cliphist"), "cliphist"}, {"<leader>fll", sk("loclist"), "loclist"}, {"<leader>fq", sk("qflist"), "qflist"}, {"<leader>fld", sk("lsp_declarations"), "lsp_declarations"}, {"<leader>fle", sk("lsp_definitions"), "lsp_definitions"}, {"<leader>fli", sk("lsp_implementations"), "lsp_implementations"}, {"<leader>flr", sk("lsp_references"), "lsp_references"}, {"<leader>fls", sk("lsp_symbols"), "lsp_symbols"}, {"<leader>nh", _99_, "Notifier Hide"}, {"<leader>ns", _100_, "Notifier Show"}}) do
     vim.keymap.set("n", v[1], v[2], {desc = v[3]})
   end
-  require("noice").setup(({lsp = {override = {["vim.lsp.util.convert_input_to_markdown_lines"] = true, ["vim.lsp.util.stylize_markdown"] = true}, signature = {enabled = false}}, presets = {command_palette = true, long_message_to_split = true, lsp_doc_border = true, bottom_search = false, inc_rename = false}} or {}))
+  require("noice").setup(({lsp = {override = {["vim.lsp.util.convert_input_to_markdown_lines"] = true, ["vim.lsp.util.stylize_markdown"] = true}, signature = {enabled = false}, progress = {enabled = not vim.g.started_by_firenvim}}, presets = {command_palette = true, long_message_to_split = true, lsp_doc_border = true, bottom_search = false, inc_rename = false}} or {}))
   require("mini.icons").setup((nil or {}))
   require("mini.cursorword").setup((nil or {}))
   require("mini.pairs").setup((nil or {}))
@@ -710,27 +714,27 @@ package.preload["fnl.plugins"] = package.preload["fnl.plugins"] or function(...)
   local miniclue = require("mini.clue")
   require("mini.clue").setup(({triggers = {{mode = {"n", "x"}, keys = "<leader>"}, {mode = {"n", "x"}, keys = "<localleader>"}, {mode = "n", keys = "]"}, {mode = "n", keys = "["}, {mode = {"n", "x"}, keys = "g"}, {mode = {"n", "x"}, keys = "z"}, {mode = {"n", "x"}, keys = "<c-w>"}, {mode = "n", keys = "'"}, {mode = "n", keys = "`"}, {mode = {"n", "x"}, keys = "\""}}, clues = {miniclue.gen_clues.marks(), miniclue.gen_clues.registers(), miniclue.gen_clues.windows(), miniclue.gen_clues.z(), miniclue.gen_clues.g()}} or {}))
   local hipatterns = require("mini.hipatterns")
-  local function _100_(_, _0, data)
+  local function _101_(_, _0, data)
     return MiniHipatterns.compute_hex_color_group(data.full_match:gsub("0x", "#"), "bg")
   end
-  require("mini.hipatterns").setup(({highlighters = {fixme = {pattern = "%f[%w]()FIXME()%f[%W]", group = "MiniHipatternsFixme"}, error = {pattern = "%f[%w]()ERROR()%f[%W]", group = "MiniHipatternsFixme"}, err = {pattern = "%f[%w]()ERR()%f[%W]", group = "MiniHipatternsFixme"}, bug = {pattern = "%f[%w]()BUG()%f[%W]", group = "MiniHipatternsFixme"}, hack = {pattern = "%f[%w]()HACK()%f[%W]", group = "MiniHipatternsHack"}, warn = {pattern = "%f[%w]()WARN()%f[%W]", group = "MiniHipatternsHack"}, todo = {pattern = "%f[%w]()TODO()%f[%W]", group = "MiniHipatternsTodo"}, note = {pattern = "%f[%w]()NOTE()%f[%W]", group = "MiniHipatternsNote"}, info = {pattern = "%f[%w]()INFO()%f[%W]", group = "MiniHipatternsNote"}, base00 = {pattern = "base00", group = "GP_base00"}, base01 = {pattern = "base01", group = "GP_base01"}, base02 = {pattern = "base02", group = "GP_base02"}, base03 = {pattern = "base03", group = "GP_base03"}, base04 = {pattern = "base04", group = "GP_base04"}, base05 = {pattern = "base05", group = "GP_base05"}, base06 = {pattern = "base06", group = "GP_base06"}, base07 = {pattern = "base07", group = "GP_base07"}, base08 = {pattern = "base08", group = "GP_base08"}, base09 = {pattern = "base09", group = "GP_base09"}, base0A = {pattern = "base0A", group = "GP_base0A"}, base0B = {pattern = "base0B", group = "GP_base0B"}, base0C = {pattern = "base0C", group = "GP_base0C"}, base0D = {pattern = "base0D", group = "GP_base0D"}, base0E = {pattern = "base0E", group = "GP_base0E"}, base0F = {pattern = "base0F", group = "GP_base0F"}, hex_color = hipatterns.gen_highlighter.hex_color(), hex_num = {pattern = "0x%x%x%x%x%x%x%f[%X]", group = _100_, extmark_opts = {priority = 200}}}} or {}))
+  require("mini.hipatterns").setup(({highlighters = {fixme = {pattern = "%f[%w]()FIXME()%f[%W]", group = "MiniHipatternsFixme"}, error = {pattern = "%f[%w]()ERROR()%f[%W]", group = "MiniHipatternsFixme"}, err = {pattern = "%f[%w]()ERR()%f[%W]", group = "MiniHipatternsFixme"}, bug = {pattern = "%f[%w]()BUG()%f[%W]", group = "MiniHipatternsFixme"}, hack = {pattern = "%f[%w]()HACK()%f[%W]", group = "MiniHipatternsHack"}, warn = {pattern = "%f[%w]()WARN()%f[%W]", group = "MiniHipatternsHack"}, todo = {pattern = "%f[%w]()TODO()%f[%W]", group = "MiniHipatternsTodo"}, note = {pattern = "%f[%w]()NOTE()%f[%W]", group = "MiniHipatternsNote"}, info = {pattern = "%f[%w]()INFO()%f[%W]", group = "MiniHipatternsNote"}, base00 = {pattern = "base00", group = "GP_base00"}, base01 = {pattern = "base01", group = "GP_base01"}, base02 = {pattern = "base02", group = "GP_base02"}, base03 = {pattern = "base03", group = "GP_base03"}, base04 = {pattern = "base04", group = "GP_base04"}, base05 = {pattern = "base05", group = "GP_base05"}, base06 = {pattern = "base06", group = "GP_base06"}, base07 = {pattern = "base07", group = "GP_base07"}, base08 = {pattern = "base08", group = "GP_base08"}, base09 = {pattern = "base09", group = "GP_base09"}, base0A = {pattern = "base0A", group = "GP_base0A"}, base0B = {pattern = "base0B", group = "GP_base0B"}, base0C = {pattern = "base0C", group = "GP_base0C"}, base0D = {pattern = "base0D", group = "GP_base0D"}, base0E = {pattern = "base0E", group = "GP_base0E"}, base0F = {pattern = "base0F", group = "GP_base0F"}, hex_color = hipatterns.gen_highlighter.hex_color(), hex_num = {pattern = "0x%x%x%x%x%x%x%f[%X]", group = _101_, extmark_opts = {priority = 200}}}} or {}))
   local mini_s = require("mini.surround")
   local ts_input = mini_s.gen_spec.input.treesitter
-  local function _101_()
+  local function _102_()
     local n_star = MiniSurround.user_input("Number of * to find")
     local many_star = string.rep("%*", (tonumber(n_star) or 1))
     return {(many_star .. "().-()" .. many_star)}
   end
-  local function _102_()
+  local function _103_()
     local n_star = MiniSurround.user_input("Number of * to output")
     local many_star = string.rep("%*", (tonumber(n_star) or 1))
     return {left = many_star, right = many_star}
   end
-  mini_s.setup({mappings = {add = "ys", delete = "ds", find = "", find_left = "", highlight = "", replace = "cs", update_n_lines = "", suffix_last = "", suffix_next = ""}, search_method = "cover_or_next", custom_surroundings = {f = {input = ts_input({outer = "@call.outer", inner = "@call.inner"})}, b = {input = ts_input({outer = "@block.outer", inner = "@block.inner"})}, [")"] = {output = {left = "( ", right = " )"}}, ["*"] = {input = _101_, output = _102_}}})
+  mini_s.setup({mappings = {add = "ys", delete = "ds", find = "", find_left = "", highlight = "", replace = "cs", update_n_lines = "", suffix_last = "", suffix_next = ""}, search_method = "cover_or_next", custom_surroundings = {f = {input = ts_input({outer = "@call.outer", inner = "@call.inner"})}, b = {input = ts_input({outer = "@block.outer", inner = "@block.inner"})}, [")"] = {output = {left = "( ", right = " )"}}, ["*"] = {input = _102_, output = _103_}}})
   vim.keymap.del("x", "ys")
   vim.keymap.set("x", "S", ":<C-u>lua MiniSurround.add('visual')<CR>", {silent = true})
   vim.keymap.set("n", "yss", "ys_", {remap = true})
-  local function _103_()
+  local function _104_()
     if (vim.bo.modifiable and not vim.b.autosaving) then
       MiniTrailspace.trim()
       return MiniTrailspace.trim_last_lines()
@@ -738,13 +742,13 @@ package.preload["fnl.plugins"] = package.preload["fnl.plugins"] or function(...)
       return nil
     end
   end
-  vim.api.nvim_create_autocmd({"BufWritePre"}, {pattern = "*", callback = _103_})
+  vim.api.nvim_create_autocmd({"BufWritePre"}, {pattern = "*", callback = _104_})
   local hermes_dir = Utils.dir
   local function snippet_filetype()
     local parser = vim.treesitter.get_parser(0, nil, {error = false})
-    local _let_105_ = vim.api.nvim_win_get_cursor(0)
-    local row = _let_105_[1]
-    local col = _let_105_[2]
+    local _let_106_ = vim.api.nvim_win_get_cursor(0)
+    local row = _let_106_[1]
+    local col = _let_106_[2]
     local range = {(row - 1), col, (row - 1), col}
     local fences = {dot = "dot", json5 = "wavedrom", typst = "typst"}
     local ft = vim.bo.filetype
@@ -759,29 +763,29 @@ package.preload["fnl.plugins"] = package.preload["fnl.plugins"] or function(...)
     end
     return ft
   end
-  local function _108_(ctx)
+  local function _109_(ctx)
     local kind_icon, _, _0 = MiniIcons.get("lsp", ctx.kind)
     return kind_icon
-  end
-  local function _109_(ctx)
-    local _, hl, _0 = MiniIcons.get("lsp", ctx.kind)
-    return hl
   end
   local function _110_(ctx)
     local _, hl, _0 = MiniIcons.get("lsp", ctx.kind)
     return hl
   end
-  require("blink.cmp").setup(({fuzzy = {implementation = "prefer_rust"}, keymap = {["<C-k>"] = {}}, signature = {enabled = true, window = {show_documentation = true}}, sources = {providers = {snippets = {opts = {search_paths = {(hermes_dir .. "/snippets")}, get_filetype = snippet_filetype}}}}, completion = {menu = {draw = {treesitter = {"lsp"}, columns = {{"kind_icon"}, {"label", "label_description", gap = 1}, {"kind"}}, components = {kind_icon = {text = _108_, highlight = _109_}, kind = {highlight = _110_}}}}, documentation = {auto_show = true}}} or {}))
+  local function _111_(ctx)
+    local _, hl, _0 = MiniIcons.get("lsp", ctx.kind)
+    return hl
+  end
+  require("blink.cmp").setup(({fuzzy = {implementation = "prefer_rust"}, keymap = {["<C-k>"] = {}}, signature = {enabled = true, window = {show_documentation = true}}, sources = {providers = {snippets = {opts = {search_paths = {(hermes_dir .. "/snippets")}, get_filetype = snippet_filetype}}}}, completion = {menu = {draw = {treesitter = {"lsp"}, columns = {{"kind_icon"}, {"label", "label_description", gap = 1}, {"kind"}}, components = {kind_icon = {text = _109_, highlight = _110_}, kind = {highlight = _111_}}}}, documentation = {auto_show = true}}} or {}))
   local parinfer_filetypes = {"racket", "lisp", "wat", "wasm", "fennel"}
   local function parinfer_apply()
-    local function _111_()
+    local function _112_()
       if vim.b.parinfer_on then
         return "ParinferOn"
       else
         return "ParinferOff"
       end
     end
-    pcall(vim.cmd, _111_())
+    pcall(vim.cmd, _112_())
     vim.cmd.redrawstatus()
     return nil
   end
@@ -801,10 +805,10 @@ package.preload["fnl.plugins"] = package.preload["fnl.plugins"] or function(...)
   vim.keymap.set("n", "<leader>po", parinfer_on, {desc = "parinfer-on"})
   vim.keymap.set("n", "<leader>pf", parinfer_off, {desc = "parinfer-off"})
   vim.keymap.set("n", "<leader>pt", parinfer_toggle, {desc = "parinfer-toggle"})
-  local function _112_()
+  local function _113_()
     return parinfer_set(vim.tbl_contains(parinfer_filetypes, vim.bo.filetype))
   end
-  vim.api.nvim_create_autocmd("FileType", {callback = _112_})
+  vim.api.nvim_create_autocmd("FileType", {callback = _113_})
   vim.api.nvim_create_autocmd("BufEnter", {callback = parinfer_apply})
   local lz = require("lz.n")
   vim.filetype.add({extension = {agda = "agda", lagda = "agda"}, pattern = {[".*%.lagda%.%w+"] = "agda"}})
@@ -820,18 +824,18 @@ package.preload["fnl.plugins"] = package.preload["fnl.plugins"] or function(...)
     if not Utils.swank_running() then
       local port = (vim.g["conjure#client#common_lisp#swank#connection#default_port"] or "4005")
       local job
-      local function _113_(_, code)
+      local function _114_(_, code)
         swank_job = nil
         if (code ~= 0) then
-          local function _114_()
+          local function _115_()
             return vim.notify(("swank exited with " .. code), vim.log.levels.WARN)
           end
-          return vim.schedule(_114_)
+          return vim.schedule(_115_)
         else
           return nil
         end
       end
-      job = vim.fn.jobstart({"sbcl", "--noinform", "--eval", "(require :asdf)", "--eval", "(asdf:load-system :swank)", "--eval", ("(swank:create-server :port " .. port .. " :dont-close t)")}, {on_exit = _113_})
+      job = vim.fn.jobstart({"sbcl", "--noinform", "--eval", "(require :asdf)", "--eval", "(asdf:load-system :swank)", "--eval", ("(swank:create-server :port " .. port .. " :dont-close t)")}, {on_exit = _114_})
       if (job > 0) then
         swank_job = job
         return nil
@@ -843,16 +847,16 @@ package.preload["fnl.plugins"] = package.preload["fnl.plugins"] or function(...)
     end
   end
   vim.api.nvim_create_user_command("Swank", swank_start, {})
-  local function _118_()
+  local function _119_()
     return lz.trigger_load("nvim-dap")
   end
-  local function _119_()
+  local function _120_()
     return require("neogen").generate()
   end
-  local function _120_()
+  local function _121_()
     return require("neogen").setup((nil or {}))
   end
-  return lz.load({{"zig.vim", ft = "zig"}, {"cornelis", ft = "agda"}, {"conjure", ft = conjure_filetypes}, {"rustaceanvim", ft = "rust", before = _118_}, {"vim-sleuth", event = {"BufReadPost", "BufNewFile"}}, {"vim-visual-multi", event = "DeferredUIEnter"}, {"vim-wordmotion", event = "DeferredUIEnter"}, {"refactoring.nvim", cmd = "Refactor"}, {"neogen", cmd = "Neogen", keys = {{"<leader>nf", _119_}}, after = _120_}})
+  return lz.load({{"zig.vim", ft = "zig"}, {"cornelis", ft = "agda"}, {"conjure", ft = conjure_filetypes}, {"rustaceanvim", ft = "rust", before = _119_}, {"vim-sleuth", event = {"BufReadPost", "BufNewFile"}}, {"vim-visual-multi", event = "DeferredUIEnter"}, {"vim-wordmotion", event = "DeferredUIEnter"}, {"refactoring.nvim", cmd = "Refactor"}, {"neogen", cmd = "Neogen", keys = {{"<leader>nf", _120_}}, after = _121_}})
 end
 require("fnl.plugins")
 package.preload["fnl.theme"] = package.preload["fnl.theme"] or function(...)
@@ -894,7 +898,7 @@ package.preload["fnl.theme"] = package.preload["fnl.theme"] or function(...)
   apply_theme(get_base16())
   if vim.env.THEME_WATCH then
     local fse = vim.uv.new_fs_event()
-    local function _123_(err, filename)
+    local function _124_(err, filename)
       if (not err and (filename == "style.lua")) then
         apply_theme(get_base16())
         return vim.notify("Switched Themes", vim.log.levels.INFO)
@@ -902,7 +906,7 @@ package.preload["fnl.theme"] = package.preload["fnl.theme"] or function(...)
         return nil
       end
     end
-    vim.uv.fs_event_start(fse, stylix_dir, {}, vim.schedule_wrap(_123_))
+    vim.uv.fs_event_start(fse, stylix_dir, {}, vim.schedule_wrap(_124_))
     vim.notify(("Now watching " .. stylix_dir .. "/style.lua for external changes"), vim.log.levels.INFO)
   else
   end
@@ -988,54 +992,54 @@ package.preload["fnl.statusline"] = package.preload["fnl.statusline"] or functio
     for k, level in pairs(levels) do
       count[k] = vim.tbl_count(vim.diagnostic.get(0, {severity = level}))
     end
-    local _133_
+    local _134_
     if (count.errors ~= 0) then
-      _133_ = ("%#" .. "DiagnosticError" .. "#" .. tostring(("\239\129\151 " .. count.errors)) .. "%*")
+      _134_ = ("%#" .. "DiagnosticError" .. "#" .. tostring(("\239\129\151 " .. count.errors)) .. "%*")
     else
-      _133_ = ""
+      _134_ = ""
     end
-    local _135_
+    local _136_
     if (count.warnings ~= 0) then
-      _135_ = ("%#" .. "DiagnosticWarn" .. "#" .. tostring(("\239\129\177 " .. count.warnings)) .. "%*")
+      _136_ = ("%#" .. "DiagnosticWarn" .. "#" .. tostring(("\239\129\177 " .. count.warnings)) .. "%*")
     else
-      _135_ = ""
+      _136_ = ""
     end
-    local _137_
+    local _138_
     if (count.hints ~= 0) then
-      _137_ = ("%#" .. "DiagnosticHint" .. "#" .. tostring(("\239\129\154 " .. count.hints)) .. "%*")
+      _138_ = ("%#" .. "DiagnosticHint" .. "#" .. tostring(("\239\129\154 " .. count.hints)) .. "%*")
     else
-      _137_ = ""
+      _138_ = ""
     end
-    local _139_
+    local _140_
     if (count.info ~= 0) then
-      _139_ = ("%#" .. "DiagnosticInfo" .. "#" .. tostring(("\239\129\153 " .. count.info)) .. "%*")
+      _140_ = ("%#" .. "DiagnosticInfo" .. "#" .. tostring(("\239\129\153 " .. count.info)) .. "%*")
     else
-      _139_ = ""
+      _140_ = ""
     end
-    return (_133_ .. _135_ .. _137_ .. _139_ .. "%#Normal#")
+    return (_134_ .. _136_ .. _138_ .. _140_ .. "%#Normal#")
   end
   local function git()
     local d = vim.b.gitsigns_status_dict
     if d then
-      local _141_
+      local _142_
       if (d.added and (d.added > 0)) then
-        _141_ = ("%#" .. "GitSignsAdd" .. "#" .. tostring(("+ " .. d.added .. " ")) .. "%*")
+        _142_ = ("%#" .. "GitSignsAdd" .. "#" .. tostring(("+ " .. d.added .. " ")) .. "%*")
       else
-        _141_ = ""
+        _142_ = ""
       end
-      local _143_
+      local _144_
       if (d.changed and (d.changed > 0)) then
-        _143_ = ("%#" .. "GitSignsChange" .. "#" .. tostring(("~ " .. d.changed .. " ")) .. "%*")
+        _144_ = ("%#" .. "GitSignsChange" .. "#" .. tostring(("~ " .. d.changed .. " ")) .. "%*")
       else
-        _143_ = ""
+        _144_ = ""
       end
-      local _145_
+      local _146_
       if (d.removed and (d.removed > 0)) then
-        _145_ = ("%#" .. "GitSignsDelete" .. "#" .. tostring(("- " .. d.removed .. " ")) .. "%*")
+        _146_ = ("%#" .. "GitSignsDelete" .. "#" .. tostring(("- " .. d.removed .. " ")) .. "%*")
       else
-        _145_ = ""
+        _146_ = ""
       end
-      return (("%#" .. "GitSignsAdd" .. "#" .. tostring((" \238\156\165 " .. esc(d.head))) .. "%*") .. " " .. _141_ .. _143_ .. _145_)
+      return (("%#" .. "GitSignsAdd" .. "#" .. tostring((" \238\156\165 " .. esc(d.head))) .. "%*") .. " " .. _142_ .. _144_ .. _146_)
     else
       return ""
     end
@@ -1064,10 +1068,10 @@ package.preload["fnl.statusline"] = package.preload["fnl.statusline"] or functio
     local modes = {n = {"(\227\131\187_\227\131\187)", "base0D", "base00"}, i = {"(\227\129\163\226\128\162\204\128\207\137\226\128\162\204\129)\227\129\163", "base0B", "base00"}, v = {"(\225\151\146\225\151\168\225\151\149)", "base0E", "base00"}, V = {"(\225\151\146\225\151\168\225\151\149)\226\148\129", "base0E", "base00"}, ["\22"] = {"(\225\151\146\225\151\168\225\151\149)\226\150\136", "base0E", "base00"}, c = {"(\224\184\135 \226\128\162\204\128_\226\128\162\204\129)\224\184\135", "base0A", "base00"}, R = {"(\235\136\136_\235\136\136)", "base08", "base00"}}
     local m = vim.fn.mode()
     local p = MiniBase16.config.palette
-    local _let_151_ = (modes[m] or {"?", "base05", "base00"})
-    local text = _let_151_[1]
-    local fg = _let_151_[2]
-    local bg = _let_151_[3]
+    local _let_152_ = (modes[m] or {"?", "base05", "base00"})
+    local text = _let_152_[1]
+    local fg = _let_152_[2]
+    local bg = _let_152_[3]
     vim.api.nvim_set_hl(0, "StatusLineMode", {fg = p[fg], bg = p[bg], bold = true})
     return ("%#StatusLineMode#" .. text .. selection_size(m) .. "%*")
   end
@@ -1087,19 +1091,19 @@ package.preload["fnl.statusline"] = package.preload["fnl.statusline"] or functio
       ok_3f, sc = nil
     end
     if (ok_3f and sc.total and (sc.total > 0)) then
-      local _155_
+      local _156_
       do
-        local case_154_ = sc.incomplete
-        if (case_154_ == 1) then
-          _155_ = "?"
-        elseif (case_154_ == 2) then
-          _155_ = (">" .. sc.maxcount)
+        local case_155_ = sc.incomplete
+        if (case_155_ == 1) then
+          _156_ = "?"
+        elseif (case_155_ == 2) then
+          _156_ = (">" .. sc.maxcount)
         else
-          local _ = case_154_
-          _155_ = sc.total
+          local _ = case_155_
+          _156_ = sc.total
         end
       end
-      return ("%#Comment#[" .. sc.current .. "/" .. _155_ .. "]%*")
+      return ("%#Comment#[" .. sc.current .. "/" .. _156_ .. "]%*")
     else
       return ""
     end
@@ -1115,25 +1119,25 @@ package.preload["fnl.statusline"] = package.preload["fnl.statusline"] or functio
     local errors = vim.b.pdf_errors
     local tool = vim.b.pdf_tool
     if vim.b.pdf_build then
-      local _162_
+      local _163_
       if (errors > 0) then
-        _162_ = ("%#" .. "DiagnosticError" .. "#" .. tostring((tool .. " " .. errors)) .. "%*")
+        _163_ = ("%#" .. "DiagnosticError" .. "#" .. tostring((tool .. " " .. errors)) .. "%*")
       else
-        _162_ = ("%#" .. "DiagnosticOk" .. "#" .. tostring(tool) .. "%*")
+        _163_ = ("%#" .. "DiagnosticOk" .. "#" .. tostring(tool) .. "%*")
       end
-      local _164_
+      local _165_
       if vim.b.pdf_viewer then
-        _164_ = "DiagnosticOk"
+        _165_ = "DiagnosticOk"
       else
-        _164_ = "Comment"
+        _165_ = "Comment"
       end
-      local _166_
+      local _167_
       if vim.b.pdf_auto then
-        _166_ = ("%#" .. "DiagnosticInfo" .. "#" .. tostring(" auto") .. "%*")
+        _167_ = ("%#" .. "DiagnosticInfo" .. "#" .. tostring(" auto") .. "%*")
       else
-        _166_ = ""
+        _167_ = ""
       end
-      return (_162_ .. " " .. ("%#" .. _164_ .. "#" .. tostring("zathura") .. "%*") .. _166_)
+      return (_163_ .. " " .. ("%#" .. _165_ .. "#" .. tostring("zathura") .. "%*") .. _167_)
     else
       return ""
     end
@@ -1141,19 +1145,19 @@ package.preload["fnl.statusline"] = package.preload["fnl.statusline"] or functio
   local function nix_shell()
     local env = os.getenv("IN_NIX_SHELL")
     if env then
-      local _169_
+      local _170_
       do
-        local pv_170_, pv_171_ = MiniIcons.get("os", "nixos")
-        local icon_2_auto,hl_3_auto = pv_170_, pv_171_
-        local _172_
+        local pv_171_, pv_172_ = MiniIcons.get("os", "nixos")
+        local icon_2_auto,hl_3_auto = pv_171_, pv_172_
+        local _173_
         if hl_3_auto then
-          _172_ = ("%#" .. hl_3_auto .. "#")
+          _173_ = ("%#" .. hl_3_auto .. "#")
         else
-          _172_ = ""
+          _173_ = ""
         end
-        _169_ = (_172_ .. (icon_2_auto or "") .. "%*")
+        _170_ = (_173_ .. (icon_2_auto or "") .. "%*")
       end
-      return (_169_ .. ("%#" .. "Comment" .. "#" .. tostring(env) .. "%*"))
+      return (_170_ .. ("%#" .. "Comment" .. "#" .. tostring(env) .. "%*"))
     else
       return ""
     end
@@ -1164,73 +1168,73 @@ package.preload["fnl.statusline"] = package.preload["fnl.statusline"] or functio
     local name = vim.fn.fnamemodify(buf, ":t")
     local dir = vim.fn.fnamemodify(rel, ":h")
     local icon, hl = MiniIcons.get("file", name)
-    local _175_
+    local _176_
     if (dir == ".") then
-      _175_ = ""
+      _176_ = ""
     else
-      _175_ = (esc(dir) .. "/")
+      _176_ = (esc(dir) .. "/")
     end
-    local _177_
+    local _178_
     if hl then
-      _177_ = ("%#" .. hl .. "#")
+      _178_ = ("%#" .. hl .. "#")
     else
-      _177_ = ""
+      _178_ = ""
     end
-    local _179_
+    local _180_
     if vim.bo.modified then
-      _179_ = ("%#" .. "WarningMsg" .. "#" .. tostring("\226\151\143") .. "%*")
+      _180_ = ("%#" .. "WarningMsg" .. "#" .. tostring("\226\151\143") .. "%*")
     else
-      _179_ = ""
+      _180_ = ""
     end
-    local _181_
+    local _182_
     if vim.bo.readonly then
-      _181_ = ("%#" .. "DiagnosticError" .. "#" .. tostring("\240\159\148\146") .. "%*")
+      _182_ = ("%#" .. "DiagnosticError" .. "#" .. tostring("\240\159\148\146") .. "%*")
     else
-      _181_ = ""
+      _182_ = ""
     end
-    return ("%#Comment#" .. _175_ .. "%*" .. (_177_ .. ((icon .. " " .. esc(name)) or "") .. "%*") .. " " .. _179_ .. _181_)
+    return ("%#Comment#" .. _176_ .. "%*" .. (_178_ .. ((icon .. " " .. esc(name)) or "") .. "%*") .. " " .. _180_ .. _182_)
   end
   Statusline.active = function()
-    local _183_
+    local _184_
     do
-      local pv_184_, pv_185_ = MiniIcons.get("file", vim.fn.expand("%"))
-      local icon_2_auto,hl_3_auto = pv_184_, pv_185_
-      local _186_
+      local pv_185_, pv_186_ = MiniIcons.get("file", vim.fn.expand("%"))
+      local icon_2_auto,hl_3_auto = pv_185_, pv_186_
+      local _187_
       if hl_3_auto then
-        _186_ = ("%#" .. hl_3_auto .. "#")
+        _187_ = ("%#" .. hl_3_auto .. "#")
       else
-        _186_ = ""
+        _187_ = ""
       end
-      _183_ = (_186_ .. (icon_2_auto or "") .. "%*")
+      _184_ = (_187_ .. (icon_2_auto or "") .. "%*")
     end
-    return (mode() .. " " .. recording() .. " " .. git() .. " " .. filename() .. " " .. lsp() .. "%=" .. get_attached_clients() .. "%=" .. searchcount() .. " " .. pdf() .. " " .. fun() .. " " .. nix_shell() .. " " .. _183_ .. " " .. "%{&filetype != '' ? &filetype : 'text'} " .. " " .. wordcount() .. " " .. "[%P %l:%c]")
+    return (mode() .. " " .. recording() .. " " .. git() .. " " .. filename() .. " " .. lsp() .. "%=" .. get_attached_clients() .. "%=" .. searchcount() .. " " .. pdf() .. " " .. fun() .. " " .. nix_shell() .. " " .. _184_ .. " " .. "%{&filetype != '' ? &filetype : 'text'} " .. " " .. wordcount() .. " " .. "[%P %l:%c]")
   end
   Statusline.inactive = function()
     return "%#Comment# %t%*"
   end
   local group = vim.api.nvim_create_augroup("Statusline", {clear = true})
-  local function _188_()
+  local function _189_()
     vim.opt_local.statusline = "%!v:lua.Statusline.active()"
     return nil
   end
-  vim.api.nvim_create_autocmd({"WinEnter", "BufEnter"}, {group = group, callback = _188_})
-  local function _189_()
+  vim.api.nvim_create_autocmd({"WinEnter", "BufEnter"}, {group = group, callback = _189_})
+  local function _190_()
     vim.opt_local.statusline = "%!v:lua.Statusline.inactive()"
     return nil
   end
-  vim.api.nvim_create_autocmd({"WinLeave", "BufLeave"}, {group = group, callback = _189_})
-  local function _190_()
+  vim.api.nvim_create_autocmd({"WinLeave", "BufLeave"}, {group = group, callback = _190_})
+  local function _191_()
     return vim.cmd.redrawstatus()
   end
-  return vim.defer_fn(_190_, 1000)
+  return vim.defer_fn(_191_, 1000)
 end
 require("fnl.statusline")
 package.preload["fnl.tabline"] = package.preload["fnl.tabline"] or function(...)
-  local function _191_()
+  local function _192_()
     vim.cmd.redrawtabline()
     return nil
   end
-  vim.api.nvim_create_autocmd({"TermRequest", "ModeChanged"}, {desc = "Refresh tabline", callback = _191_})
+  vim.api.nvim_create_autocmd({"TermRequest", "ModeChanged"}, {desc = "Refresh tabline", callback = _192_})
   Tabline = {}
   local function merge_icon_hl(src, dst)
     local fg = vim.api.nvim_get_hl(0, {name = src, link = false}).fg
@@ -1252,58 +1256,58 @@ package.preload["fnl.tabline"] = package.preload["fnl.tabline"] or function(...)
   set_highlights()
   vim.api.nvim_create_autocmd("ColorScheme", {callback = set_highlights})
   local function listed_bufs()
-    local function _193_(b)
+    local function _194_(b)
       return (vim.api.nvim_buf_is_valid(b) and (1 == vim.fn.buflisted(b)) and (vim.api.nvim_buf_get_name(b) ~= ""))
     end
-    return vim.tbl_filter(_193_, vim.api.nvim_list_bufs())
+    return vim.tbl_filter(_194_, vim.api.nvim_list_bufs())
   end
   local function buf_diag(buf)
     local e = #vim.diagnostic.get(buf, {severity = vim.diagnostic.severity.ERROR})
     local w = #vim.diagnostic.get(buf, {severity = vim.diagnostic.severity.WARN})
-    local _194_
+    local _195_
     if (e > 0) then
-      _194_ = ("%#" .. "DiagnosticSignError" .. "# " .. tostring(e) .. "%*")
+      _195_ = ("%#" .. "DiagnosticSignError" .. "# " .. tostring(e) .. "%*")
     else
-      _194_ = ""
+      _195_ = ""
     end
-    local _196_
+    local _197_
     if (w > 0) then
-      _196_ = ("%#" .. "DiagnosticSignWarn" .. "# " .. tostring(w) .. "%*")
+      _197_ = ("%#" .. "DiagnosticSignWarn" .. "# " .. tostring(w) .. "%*")
     else
-      _196_ = ""
+      _197_ = ""
     end
-    return (_194_ .. _196_)
+    return (_195_ .. _197_)
   end
   local function workspace_diag()
     local e = #vim.diagnostic.get(nil, {severity = vim.diagnostic.severity.ERROR})
     local w = #vim.diagnostic.get(nil, {severity = vim.diagnostic.severity.WARN})
     local h = #vim.diagnostic.get(nil, {severity = vim.diagnostic.severity.HINT})
     local i = #vim.diagnostic.get(nil, {severity = vim.diagnostic.severity.INFO})
-    local _198_
+    local _199_
     if (e > 0) then
-      _198_ = ("%#" .. "DiagnosticSignError" .. "# " .. tostring(e) .. "%*")
+      _199_ = ("%#" .. "DiagnosticSignError" .. "# " .. tostring(e) .. "%*")
     else
-      _198_ = ""
+      _199_ = ""
     end
-    local _200_
+    local _201_
     if (w > 0) then
-      _200_ = ("%#" .. "DiagnosticSignWarn" .. "# " .. tostring(w) .. "%*")
+      _201_ = ("%#" .. "DiagnosticSignWarn" .. "# " .. tostring(w) .. "%*")
     else
-      _200_ = ""
+      _201_ = ""
     end
-    local _202_
+    local _203_
     if (h > 0) then
-      _202_ = ("%#" .. "DiagnosticSignHint" .. "# " .. tostring(h) .. "%*")
+      _203_ = ("%#" .. "DiagnosticSignHint" .. "# " .. tostring(h) .. "%*")
     else
-      _202_ = ""
+      _203_ = ""
     end
-    local _204_
+    local _205_
     if (i > 0) then
-      _204_ = ("%#" .. "DiagnosticSignInfo" .. "# " .. tostring(i) .. "%*")
+      _205_ = ("%#" .. "DiagnosticSignInfo" .. "# " .. tostring(i) .. "%*")
     else
-      _204_ = ""
+      _205_ = ""
     end
-    return (_198_ .. _200_ .. _202_ .. _204_)
+    return (_199_ .. _201_ .. _203_ .. _205_)
   end
   Tabline["goto"] = function(n)
     local buf = listed_bufs()[n]
@@ -1337,36 +1341,36 @@ package.preload["fnl.tabline"] = package.preload["fnl.tabline"] or function(...)
       end
       local icon_group = merge_icon_hl(icon_hl, hl)
       local status
-      local _208_
+      local _209_
       if locked then
-        _208_ = " \243\176\140\190"
+        _209_ = " \243\176\140\190"
       else
-        _208_ = ""
+        _209_ = ""
       end
-      local _210_
+      local _211_
       if modified then
-        _210_ = " \226\151\143"
+        _211_ = " \226\151\143"
       else
-        _210_ = ""
+        _211_ = ""
       end
-      status = (_208_ .. _210_)
-      local _212_
+      status = (_209_ .. _211_)
+      local _213_
       if (i <= 9) then
-        _212_ = (i .. ":")
+        _213_ = (i .. ":")
       else
-        _212_ = ""
+        _213_ = ""
       end
-      result = (result .. "%#" .. hl .. "# " .. _212_ .. " " .. "%#" .. icon_group .. "#" .. icon .. "%*%#" .. hl .. "# " .. (name:gsub("%%", "%%%%")) .. status .. " " .. buf_diag(buf) .. " %*")
+      result = (result .. "%#" .. hl .. "# " .. _213_ .. " " .. "%#" .. icon_group .. "#" .. icon .. "%*%#" .. hl .. "# " .. (name:gsub("%%", "%%%%")) .. status .. " " .. buf_diag(buf) .. " %*")
     end
     return (result .. "%=%#TabLineFill# " .. workspace_diag() .. " ")
   end
   vim.o.tabline = "%!v:lua.Tabline.render()"
   vim.o.showtabline = 2
   for i = 1, 9 do
-    local function _214_()
+    local function _215_()
       return Tabline["goto"](i)
     end
-    vim.keymap.set("n", ("<leader>" .. i), _214_, {desc = ("Go to buffer " .. i)})
+    vim.keymap.set("n", ("<leader>" .. i), _215_, {desc = ("Go to buffer " .. i)})
   end
   local hidden = (vim.g.started_by_firenvim == true)
   local function tabline_update()
@@ -1378,15 +1382,15 @@ package.preload["fnl.tabline"] = package.preload["fnl.tabline"] or function(...)
     end
     return nil
   end
-  local function _216_()
+  local function _217_()
     return tabline_update()
   end
-  vim.api.nvim_create_autocmd({"BufAdd", "BufDelete", "BufEnter"}, {callback = _216_})
-  local function _217_()
+  vim.api.nvim_create_autocmd({"BufAdd", "BufDelete", "BufEnter"}, {callback = _217_})
+  local function _218_()
     hidden = not hidden
     return tabline_update()
   end
-  Tabline.toggle = _217_
+  Tabline.toggle = _218_
   return vim.keymap.set("n", "<leader>tt", Tabline.toggle, {desc = "Toggle tabline"})
 end
 require("fnl.tabline")
@@ -1394,7 +1398,7 @@ package.preload["fnl.lsp"] = package.preload["fnl.lsp"] or function(...)
   local null_ls = require("null-ls")
   local problems = {{pattern = "\226\128\139", name = "ZERO WIDTH SPACE", replacement = ""}, {pattern = "\194\160", name = "NON-BREAKING SPACE", replacement = " "}, {pattern = "\239\187\191", name = "BYTE ORDER MARK", replacement = ""}, {pattern = "\226\128\141", name = "ZERO WIDTH JOINER", replacement = ""}, {pattern = "\226\128\142", name = "RIGHT-TO-LEFT MARK", replacement = ""}, {pattern = "\226\128\143", name = "LEFT-TO-RIGHT MARK", replacement = ""}}
   local no_problems
-  local function _218_(params)
+  local function _219_(params)
     local diagnostics = {}
     for i, line in ipairs(params.content) do
       for _, problem in ipairs(problems) do
@@ -1407,30 +1411,30 @@ package.preload["fnl.lsp"] = package.preload["fnl.lsp"] or function(...)
     end
     return diagnostics
   end
-  no_problems = {method = null_ls.methods.DIAGNOSTICS, filetypes = {}, generator = {fn = _218_}}
+  no_problems = {method = null_ls.methods.DIAGNOSTICS, filetypes = {}, generator = {fn = _219_}}
   local function when_installed(source)
     local command = source._opts.command
     if (type(command) == "string") then
-      local function _220_()
+      local function _221_()
         return (1 == vim.fn.executable(command))
       end
-      return source.with({condition = _220_})
+      return source.with({condition = _221_})
     else
       return source
     end
   end
   local function when_folder_exists(source)
     if source._opts.to_temp_file then
-      local function _222_(_241)
+      local function _223_(_241)
         return (2 == vim.fn.filewritable(vim.fs.dirname(_241.bufname)))
       end
-      return source.with({runtime_condition = _222_})
+      return source.with({runtime_condition = _223_})
     else
       return source
     end
   end
   local sources = {null_ls.builtins.formatting.fnlfmt, null_ls.builtins.formatting.stylua, null_ls.builtins.formatting.gofmt, null_ls.builtins.formatting.black, null_ls.builtins.formatting.isort, null_ls.builtins.formatting.nixfmt, null_ls.builtins.formatting.clang_format, null_ls.builtins.formatting.typstyle, null_ls.builtins.formatting.just, null_ls.builtins.formatting.gdformat, null_ls.builtins.formatting.dart_format, null_ls.builtins.formatting.prettierd, null_ls.builtins.formatting.cmake_format, null_ls.builtins.diagnostics.gdlint, null_ls.builtins.diagnostics.glslc.with({extra_args = {"--target-env=opengl"}}), null_ls.builtins.diagnostics.qmllint, null_ls.builtins.diagnostics.vale, null_ls.builtins.diagnostics.markdownlint, null_ls.builtins.diagnostics.checkmake, null_ls.builtins.diagnostics.cmake_lint, null_ls.builtins.diagnostics.statix, null_ls.builtins.diagnostics.deadnix, null_ls.builtins.diagnostics.fish, null_ls.builtins.hover.printenv, null_ls.builtins.completion.spell, null_ls.builtins.code_actions.statix}
-  local _224_
+  local _225_
   do
     local tbl_26_ = {}
     local i_27_ = 0
@@ -1442,9 +1446,9 @@ package.preload["fnl.lsp"] = package.preload["fnl.lsp"] or function(...)
       else
       end
     end
-    _224_ = tbl_26_
+    _225_ = tbl_26_
   end
-  null_ls.setup({sources = _224_})
+  null_ls.setup({sources = _225_})
   null_ls.register(no_problems)
   local function lsp_format_with_fallback(_opts)
     local opts = (_opts or {})
@@ -1453,10 +1457,10 @@ package.preload["fnl.lsp"] = package.preload["fnl.lsp"] or function(...)
     local formatters = get_available(vim.bo[bufnr].filetype, null_ls.methods.FORMATTING)
     local null_ls_formats_3f = (nil ~= formatters[1])
     local filter
-    local function _226_(_241)
+    local function _227_(_241)
       return (not null_ls_formats_3f or (_241.name == "null-ls"))
     end
-    filter = _226_
+    filter = _227_
     local clients = vim.lsp.get_clients({bufnr = bufnr, method = "textDocument/formatting"})
     if vim.iter(clients):any(filter) then
       return vim.lsp.buf.format({bufnr = bufnr, async = (opts.async or false), timeout_ms = (opts.timeout_ms or 1000), filter = filter})
@@ -1464,18 +1468,18 @@ package.preload["fnl.lsp"] = package.preload["fnl.lsp"] or function(...)
       return nil
     end
   end
-  local function _228_(args)
+  local function _229_(args)
     if not vim.b[args.buf].autosaving then
       return lsp_format_with_fallback({timeout_ms = 500})
     else
       return nil
     end
   end
-  vim.api.nvim_create_autocmd("BufWritePre", {pattern = "*", callback = _228_})
-  local function _230_()
+  vim.api.nvim_create_autocmd("BufWritePre", {pattern = "*", callback = _229_})
+  local function _231_()
     return lsp_format_with_fallback()
   end
-  vim.keymap.set({"n", "v"}, "<leader>cf", _230_)
+  vim.keymap.set({"n", "v"}, "<leader>cf", _231_)
   vim.lsp.inlay_hint.enable()
   local noice = require("noice.lsp")
   local snacks = require("snacks")
@@ -1486,22 +1490,22 @@ package.preload["fnl.lsp"] = package.preload["fnl.lsp"] or function(...)
       return vim.keymap.set("n", k, f)
     end
   end
-  local function _232_()
+  local function _233_()
     return snacks.picker.lsp_references()
   end
-  n("grr", _232_, "[G]oto [R]eferences")
-  local function _233_()
+  n("grr", _233_, "[G]oto [R]eferences")
+  local function _234_()
     return snacks.picker.lsp_implementations()
   end
-  n("gI", _233_, "[G]oto [I]mplementation")
-  local function _234_()
+  n("gI", _234_, "[G]oto [I]mplementation")
+  local function _235_()
     return snacks.picker.lsp_workspace_symbols()
   end
-  n("<leader>ws", _234_, "[W]orkspace [S]ymbols")
-  local function _235_()
+  n("<leader>ws", _235_, "[W]orkspace [S]ymbols")
+  local function _236_()
     return vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled())
   end
-  n("<leader>ei", _235_, "Toggle Inlay")
+  n("<leader>ei", _236_, "Toggle Inlay")
   local khover = require("khover")
   khover.setup({hover = noice.hover})
   n("K", khover.hover, "Hover Documentation")
@@ -1561,29 +1565,29 @@ package.preload["fnl.dap"] = package.preload["fnl.dap"] or function(...)
     dap.adapters["rust-gdb"] = {type = "executable", command = "rust-gdb", args = {"--interpreter=dap", "--eval-command", "set print pretty on"}}
     do
       local pick_2_auto
-      local function _237_()
+      local function _238_()
         return vim.fn.input("Path to executable: ", (vim.fn.getcwd() .. "/"), "file")
       end
-      pick_2_auto = _237_
-      local function _238_()
+      pick_2_auto = _238_
+      local function _239_()
         local name_3_auto = vim.fn.input("Executable name (filter): ")
         return require("dap.utils").pick_process({filter = name_3_auto})
       end
-      dap.configurations.c = {{args = {}, cwd = "${workspaceFolder}", name = "Launch", program = pick_2_auto, request = "launch", stopAtBeginningOfMainSubprogram = false, type = "gdb"}, {cwd = "${workspaceFolder}", name = "Select and attach to process", pid = _238_, program = pick_2_auto, request = "attach", type = "gdb"}, {cwd = "${workspaceFolder}", name = "Attach to gdbserver :1234", program = pick_2_auto, request = "attach", target = "localhost:1234", type = "gdb"}}
+      dap.configurations.c = {{args = {}, cwd = "${workspaceFolder}", name = "Launch", program = pick_2_auto, request = "launch", stopAtBeginningOfMainSubprogram = false, type = "gdb"}, {cwd = "${workspaceFolder}", name = "Select and attach to process", pid = _239_, program = pick_2_auto, request = "attach", type = "gdb"}, {cwd = "${workspaceFolder}", name = "Attach to gdbserver :1234", program = pick_2_auto, request = "attach", target = "localhost:1234", type = "gdb"}}
     end
     dap.configurations.cpp = dap.configurations.c
     dap.configurations.zig = dap.configurations.c
     do
       local pick_2_auto
-      local function _239_()
+      local function _240_()
         return vim.fn.input("Path to executable: ", (vim.fn.getcwd() .. "/"), "file")
       end
-      pick_2_auto = _239_
-      local function _240_()
+      pick_2_auto = _240_
+      local function _241_()
         local name_3_auto = vim.fn.input("Executable name (filter): ")
         return require("dap.utils").pick_process({filter = name_3_auto})
       end
-      dap.configurations.rust = {{args = {}, cwd = "${workspaceFolder}", name = "Launch", program = pick_2_auto, request = "launch", stopAtBeginningOfMainSubprogram = false, type = "rust-gdb"}, {cwd = "${workspaceFolder}", name = "Select and attach to process", pid = _240_, program = pick_2_auto, request = "attach", type = "rust-gdb"}, {cwd = "${workspaceFolder}", name = "Attach to gdbserver :1234", program = pick_2_auto, request = "attach", target = "localhost:1234", type = "rust-gdb"}}
+      dap.configurations.rust = {{args = {}, cwd = "${workspaceFolder}", name = "Launch", program = pick_2_auto, request = "launch", stopAtBeginningOfMainSubprogram = false, type = "rust-gdb"}, {cwd = "${workspaceFolder}", name = "Select and attach to process", pid = _241_, program = pick_2_auto, request = "attach", type = "rust-gdb"}, {cwd = "${workspaceFolder}", name = "Attach to gdbserver :1234", program = pick_2_auto, request = "attach", target = "localhost:1234", type = "rust-gdb"}}
     end
     local keymap_restore = {}
     local sessions = 0
@@ -1606,10 +1610,10 @@ package.preload["fnl.dap"] = package.preload["fnl.dap"] or function(...)
             end
           end
         end
-        local function _243_()
+        local function _244_()
           return frontend.hover()
         end
-        return vim.keymap.set("n", "K", _243_, {silent = true})
+        return vim.keymap.set("n", "K", _244_, {silent = true})
       else
         return nil
       end
@@ -1624,10 +1628,10 @@ package.preload["fnl.dap"] = package.preload["fnl.dap"] or function(...)
               vim.fn.mapset(keymap)
             else
               if vim.api.nvim_buf_is_valid(keymap.buffer) then
-                local function _245_()
+                local function _246_()
                   return vim.fn.mapset(keymap)
                 end
-                vim.api.nvim_buf_call(keymap.buffer, _245_)
+                vim.api.nvim_buf_call(keymap.buffer, _246_)
               else
               end
             end
@@ -1660,13 +1664,13 @@ package.preload["fnl.dap"] = package.preload["fnl.dap"] or function(...)
     end
     return vim.api.nvim_exec_autocmds("User", {pattern = "DapSetup"})
   end
-  local function _250_()
+  local function _251_()
     for _, p in ipairs({"nvim-dap-view", "nvim-dap-virtual-text"}) do
       vim.cmd.packadd(p)
     end
     return nil
   end
-  return require("lz.n").load({"nvim-dap", keys = {"<leader>db", "<leader>dc", "<leader>do", "<leader>di", "<leader>dt", "<leader>dr", "<M-c>", "<M-o>", "<M-i>", "<M-t>", "<M-r>", "<leader>dui", "<leader>dux", "<leader>det"}, cmd = {"DapContinue", "DapNew", "DapToggleBreakpoint"}, before = _250_, after = setup})
+  return require("lz.n").load({"nvim-dap", keys = {"<leader>db", "<leader>dc", "<leader>do", "<leader>di", "<leader>dt", "<leader>dr", "<M-c>", "<M-o>", "<M-i>", "<M-t>", "<M-r>", "<leader>dui", "<leader>dux", "<leader>det"}, cmd = {"DapContinue", "DapNew", "DapToggleBreakpoint"}, before = _251_, after = setup})
 end
 require("fnl.dap")
 package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
@@ -1679,14 +1683,14 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
     return vim.notify(("mcu: " .. msg), level)
   end
   local function elf()
-    local function _251_()
+    local function _252_()
       if (type(config.elf) == "function") then
         return config.elf()
       else
         return config.elf
       end
     end
-    return vim.fs.joinpath(config.root, _251_())
+    return vim.fs.joinpath(config.root, _252_())
   end
   local function server_output(_, data)
     vim.api.nvim_buf_set_lines(log, -1, -1, false, data)
@@ -1734,10 +1738,10 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
       server.stopping = true
       return vim.fn.jobstop(server.job)
     else
-      local function _257_()
+      local function _258_()
         return notify("gdb server up")
       end
-      server_start(_257_)
+      server_start(_258_)
       return vim.cmd(("botright sbuffer " .. log))
     end
   end
@@ -1818,14 +1822,14 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
         for _0, l in ipairs(vim.split((periph.text[p.name] or ""), "\n", {trimempty = true})) do
           local reg = l:match("^%S+%.(%S+) @")
           local key = (reg and (p.name .. "." .. reg))
-          local function _267_()
+          local function _268_()
             if key then
               return {key = key}
             else
               return {}
             end
           end
-          add(("    " .. l), _267_())
+          add(("    " .. l), _268_())
           if (key and periph.open[key]) then
             for _1, f in ipairs(vim.split((periph.text[key] or ""), "\n", {trimempty = true})) do
               if f:match("^%s") then
@@ -1854,7 +1858,7 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
     end
   end
   local function periph_read(session, key)
-    local function _272_()
+    local function _273_()
       if (key == "fault") then
         return "show fault"
       elseif key:find(".", 1, true) then
@@ -1863,7 +1867,7 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
         return ("rr -p " .. key)
       end
     end
-    periph.text[key] = monitor(session, _272_())
+    periph.text[key] = monitor(session, _273_())
     return nil
   end
   local function periph_list(session)
@@ -1894,7 +1898,7 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
   local function periph_refresh()
     local session = require("dap").session()
     if (mcu_session_3f(session) and session.stopped_thread_id) then
-      local function _275_()
+      local function _276_()
         if not periph.list then
           periph_list(session)
         else
@@ -1904,7 +1908,7 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
         end
         return periph_render()
       end
-      return coroutine.wrap(_275_)()
+      return coroutine.wrap(_276_)()
     else
       return nil
     end
@@ -1913,13 +1917,13 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
     local row = periph.rows[vim.fn.line(".")]
     local key = (row and row.key)
     if key then
-      local _278_
+      local _279_
       if periph.open[key] then
-        _278_ = nil
+        _279_ = nil
       else
-        _278_ = true
+        _279_ = true
       end
-      periph.open[key] = _278_
+      periph.open[key] = _279_
       if periph.open[key] then
         return periph_refresh()
       else
@@ -1950,27 +1954,27 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
   local function rtt_connect()
     local tcp = vim.uv.new_tcp()
     rtt.tcp = tcp
-    local function _283_(err)
+    local function _284_(err)
       if err then
-        local function _284_()
+        local function _285_()
           return rtt_write(("rtt: " .. err .. "\n"))
         end
-        return vim.schedule(_284_)
+        return vim.schedule(_285_)
       else
-        local function _285_(_, data)
+        local function _286_(_, data)
           if data then
-            local function _286_()
+            local function _287_()
               return rtt_write(data)
             end
-            return vim.schedule(_286_)
+            return vim.schedule(_287_)
           else
             return nil
           end
         end
-        return tcp:read_start(_285_)
+        return tcp:read_start(_286_)
       end
     end
-    return tcp:connect("127.0.0.1", config.rtt.port, _283_)
+    return tcp:connect("127.0.0.1", config.rtt.port, _284_)
   end
   local function rtt_start(session)
     rtt.up = "trying"
@@ -2016,23 +2020,23 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
   local function rtt_buffer()
     local buf = vim.api.nvim_create_buf(false, true)
     rtt.buf = buf
-    local function _294_(_, _0, _1, data)
+    local function _295_(_, _0, _1, data)
       if rtt.tcp then
         return rtt.tcp:write(data)
       else
         return nil
       end
     end
-    rtt.chan = vim.api.nvim_open_term(buf, {on_input = _294_})
+    rtt.chan = vim.api.nvim_open_term(buf, {on_input = _295_})
     return buf
   end
   local function on_stopped(session)
     periph_refresh()
     if (rtt.buf and not rtt.up) then
-      local function _296_()
+      local function _297_()
         return rtt_start(session)
       end
-      return coroutine.wrap(_296_)()
+      return coroutine.wrap(_297_)()
     else
       return nil
     end
@@ -2044,13 +2048,13 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
     dap.adapters.mcu = function(callback, cfg)
       local adapter = {type = "executable", command = config.gdb, args = {"--interpreter=dap", "--eval-command", "set print pretty on"}}
       local start
-      local function _298_()
-        local function _299_()
+      local function _299_()
+        local function _300_()
           return callback(adapter)
         end
-        return server_start(_299_)
+        return server_start(_300_)
       end
-      start = _298_
+      start = _299_
       if cfg.mcu_load then
         return Utils.build(start, config.build)
       else
@@ -2061,7 +2065,7 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
       dap.configurations[ft] = configurations()
     end
     view.register_view("peripherals", {label = "Peripherals", keymap = "P", buffer = periph_buffer, action = periph_refresh})
-    local function _301_()
+    local function _302_()
       local session = dap.session()
       if mcu_session_3f(session) then
         return on_stopped(session)
@@ -2069,7 +2073,7 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
         return nil
       end
     end
-    view.register_view("rtt", {label = "RTT", keymap = "O", buffer = rtt_buffer, action = _301_})
+    view.register_view("rtt", {label = "RTT", keymap = "O", buffer = rtt_buffer, action = _302_})
     if not vim.tbl_contains(sections, "peripherals") then
       view.setup({winbar = {sections = vim.list_extend(vim.deepcopy(sections), {"peripherals", "rtt"})}})
     else
@@ -2077,10 +2081,10 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
     dap.listeners.after.event_stopped.mcu = function(session, body)
       if mcu_session_3f(session) then
         if (body.reason == "attach") then
-          local function _304_()
+          local function _305_()
             return on_attach(session)
           end
-          return coroutine.wrap(_304_)()
+          return coroutine.wrap(_305_)()
         else
           return on_stopped(session)
         end
@@ -2105,45 +2109,45 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
   end
   local function menu()
     local entries
-    local function _308_()
+    local function _309_()
       return Utils.build(nil, config.build)
     end
-    local function _309_()
+    local function _310_()
       return debug(1)
     end
-    local function _310_()
+    local function _311_()
       return debug(2)
     end
-    entries = vim.list_extend(vim.deepcopy((config.actions or {})), {{"Build", _308_}, {"Flash", Utils.run}, {"Flash and debug", _309_}, {"Attach to the running board", _310_}})
+    entries = vim.list_extend(vim.deepcopy((config.actions or {})), {{"Build", _309_}, {"Flash", Utils.run}, {"Flash and debug", _310_}, {"Attach to the running board", _311_}})
     if config.serial then
-      local function _311_()
+      local function _312_()
         return Utils.open_tmp_term(config.serial)
       end
-      table.insert(entries, {"Serial console", _311_})
+      table.insert(entries, {"Serial console", _312_})
     else
     end
-    local function _313_()
+    local function _314_()
       return server_toggle({bang = false})
     end
-    table.insert(entries, {"Gdb server log", _313_})
+    table.insert(entries, {"Gdb server log", _314_})
     if server then
-      local function _314_()
+      local function _315_()
         return server_toggle({bang = true})
       end
-      table.insert(entries, {"Stop the gdb server", _314_})
+      table.insert(entries, {"Stop the gdb server", _315_})
     else
     end
-    local function _316_(_241)
+    local function _317_(_241)
       return _241[1]
     end
-    local function _317_(_241)
+    local function _318_(_241)
       if _241 then
         return _241[2]()
       else
         return nil
       end
     end
-    return vim.ui.select(entries, {prompt = ("mcu " .. vim.fs.relpath(config.root, elf())), format_item = _316_}, _317_)
+    return vim.ui.select(entries, {prompt = ("mcu " .. vim.fs.relpath(config.root, elf())), format_item = _317_}, _318_)
   end
   Mcu.menu = menu
   Mcu.setup = function(opts)
@@ -2158,18 +2162,18 @@ package.preload["fnl.mcu"] = package.preload["fnl.mcu"] or function(...)
     end
     vim.api.nvim_create_user_command("McuServer", server_toggle, {bang = true, desc = "Start the gdb server and show its log, ! stops it"})
     if config.serial then
-      local function _320_()
+      local function _321_()
         return Utils.open_tmp_term(config.serial)
       end
-      vim.api.nvim_create_user_command("McuSerial", _320_, {desc = "Serial console in a terminal"})
+      vim.api.nvim_create_user_command("McuSerial", _321_, {desc = "Serial console in a terminal"})
       vim.keymap.set("n", "<leader>mu", ":McuSerial<CR>", {desc = "Mcu serial"})
     else
     end
     vim.keymap.set("n", "<leader>mm", menu, {desc = "Mcu actions"})
-    local function _322_()
+    local function _323_()
       return debug(1)
     end
-    return vim.keymap.set("n", "<leader>dm", _322_, {desc = "Dap mcu flash and debug"})
+    return vim.keymap.set("n", "<leader>dm", _323_, {desc = "Dap mcu flash and debug"})
   end
   return Mcu.setup
 end
@@ -2179,13 +2183,13 @@ package.preload["fnl.pdf"] = package.preload["fnl.pdf"] or function(...)
   local idle_ms = 10000
   local states = {}
   local function st(buf)
-    local or_323_ = states[buf]
-    if not or_323_ then
+    local or_324_ = states[buf]
+    if not or_324_ then
       local s = {lines = {}, compiled = false, opened = false, typing = false, viewed = false}
       states[buf] = s
-      or_323_ = s
+      or_324_ = s
     end
-    return or_323_
+    return or_324_
   end
   Pdf["alive?"] = function(job)
     return ((job == true) or (job and (-1 == vim.fn.jobwait({job}, 0)[1])))
@@ -2205,7 +2209,7 @@ package.preload["fnl.pdf"] = package.preload["fnl.pdf"] or function(...)
     return vim.cmd.redrawstatus({bang = true})
   end
   local function open_viewer(buf, pdf)
-    local function _326_()
+    local function _327_()
       if vim.api.nvim_buf_is_valid(buf) then
         vim.b[buf]["pdf_viewer"] = nil
         return set_status()
@@ -2213,7 +2217,7 @@ package.preload["fnl.pdf"] = package.preload["fnl.pdf"] or function(...)
         return nil
       end
     end
-    vim.b[buf]["pdf_viewer"] = Pdf.spawn({"zathura", pdf}, {on_exit = _326_})
+    vim.b[buf]["pdf_viewer"] = Pdf.spawn({"zathura", pdf}, {on_exit = _327_})
     return set_status()
   end
   local function show(buf)
@@ -2294,10 +2298,10 @@ package.preload["fnl.pdf"] = package.preload["fnl.pdf"] or function(...)
     else
     end
     s.timer:stop()
-    local function _336_()
+    local function _337_()
       return release(buf)
     end
-    return s.timer:start(idle_ms, 0, vim.schedule_wrap(_336_))
+    return s.timer:start(idle_ms, 0, vim.schedule_wrap(_337_))
   end
   local function autosave(buf)
     if (vim.b[buf].pdf_auto and Pdf["alive?"](vim.b[buf].pdf_build) and vim.bo[buf].modified and ("" == vim.bo[buf].buftype) and ("" ~= vim.api.nvim_buf_get_name(buf))) then
@@ -2321,7 +2325,7 @@ package.preload["fnl.pdf"] = package.preload["fnl.pdf"] or function(...)
     s.typing = false
     vim.cmd("silent! wall")
     vim.b[buf]["pdf_errors"] = 0
-    local function _339_()
+    local function _340_()
       if vim.api.nvim_buf_is_valid(buf) then
         vim.b[buf]["pdf_build"] = nil
         return set_status()
@@ -2329,7 +2333,7 @@ package.preload["fnl.pdf"] = package.preload["fnl.pdf"] or function(...)
         return nil
       end
     end
-    vim.b[buf]["pdf_build"] = s.backend.start(buf, _339_)
+    vim.b[buf]["pdf_build"] = s.backend.start(buf, _340_)
     return set_status()
   end
   local function stop(buf)
@@ -2401,11 +2405,11 @@ package.preload["fnl.pdf"] = package.preload["fnl.pdf"] or function(...)
     end
   end
   local function quiet(f)
-    local function _349_(args)
+    local function _350_(args)
       f(args.buf)
       return nil
     end
-    return _349_
+    return _350_
   end
   local group = vim.api.nvim_create_augroup("pdf_build", {clear = true})
   Pdf.attach = function(backend)
@@ -2427,10 +2431,10 @@ package.preload["fnl.pdf"] = package.preload["fnl.pdf"] or function(...)
 end
 require("fnl.pdf")
 if Fennel then
-  local function _351_(opts)
+  local function _352_(opts)
     return vim.print(Fennel.eval(opts.args))
   end
-  return vim.api.nvim_create_user_command("Fnl", _351_, {nargs = "+"})
+  return vim.api.nvim_create_user_command("Fnl", _352_, {nargs = "+"})
 else
   return nil
 end

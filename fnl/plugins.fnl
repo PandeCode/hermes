@@ -112,7 +112,9 @@
                       :override {:vim.lsp.util.convert_input_to_markdown_lines true
                                  :vim.lsp.util.stylize_markdown true}
                       ;; blink.cmp shows signature help
-                      :signature {:enabled false}}
+                      :signature {:enabled false}
+                      ;; a firenvim frame is small, and it writes while typing
+                      :progress {:enabled (not vim.g.started_by_firenvim)}}
                 :presets {:bottom_search false
                           ;; use a classic bottom cmdline for search
                           :command_palette true
