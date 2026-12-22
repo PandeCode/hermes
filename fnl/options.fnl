@@ -43,7 +43,8 @@
                    :smarttab true
                    :wrap true
                    :linebreak true
-                   :formatlistpat "^\\s*\\(\\d\\+[.)]\\|[-*]\\)\\s\\+"
+                   ; :formatlistpat "^\\s*\\(\\d\\+[.)]\\|[-*]\\)\\s\\+"
+                   :formatlistpat "^\\s*\\([-+*]\\|(\\?\\(\\d\\+\\|\\a\\)[.)]\\)\\s\\+"
                    :formatoptions :jcroqlnt
                    :conceallevel 1
                    :virtualedit :block
