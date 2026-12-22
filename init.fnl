@@ -1,5 +1,14 @@
 (vim.loader.enable)
 
+;; none-ls and trouble still use the old names, and nvim answers with a popup.
+;; TODO: drop this once they have moved on
+(each [old new (pairs {:uri_from_bufnr :from_buf
+                       :uri_from_fname :from_fname
+                       :uri_to_bufnr :to_buf
+                       :uri_to_fname :to_fname})]
+  (local f (?. vim :uri new))
+  (when f (tset vim old f)))
+
 ;; before any include, keymaps take the leader at the time they are set
 (set vim.g.mapleader " ")
 (set vim.g.maplocalleader "\\")
