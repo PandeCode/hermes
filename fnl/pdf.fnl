@@ -1,9 +1,9 @@
 ;; a pdf built live from the buffer and shown in zathura, for ftplugins that
 ;; call Pdf.attach with a backend:
 ;;
-;;   {:name "typst"                 ; statusline and quickfix title
-;;    :start (fn [buf done] job)    ; starts building, calls done when it stops
-;;    :write (fn [buf])}            ; optional, builds again after each write
+;;     {:name "typst"                 ; statusline and quickfix title
+;;      :start (fn [buf done] job)    ; starts building, calls done when it stops
+;;      :write (fn [buf])}            ; optional, builds again after each write
 ;;
 ;; :start returns the build's job id, or true when there is no process to keep
 ;; and :write does the building. the backend reports each build with

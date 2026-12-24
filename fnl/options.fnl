@@ -44,8 +44,11 @@
                    :wrap true
                    :linebreak true
                    ; :formatlistpat "^\\s*\\(\\d\\+[.)]\\|[-*]\\)\\s\\+"
-                   :formatlistpat "^\\s*\\([-+*]\\|(\\?\\(\\d\\+\\|\\a\\)[.)]\\)\\s\\+"
-                   :formatoptions :jcroqlnt
+                   ;; a letter only counts with a ), "T. a" is a sentence's end
+                   :formatlistpat "^\\s*\\([-+*]\\|(\\?\\(\\d\\+[.)]\\|\\a)\\)\\)\\s\\+"
+                   ;; plugin/comment.fnl turns c on and off while typing
+                   :formatoptions :jcroqln
+                   :textwidth 77
                    :conceallevel 1
                    :virtualedit :block
                    :completeopt "menu,menuone,noselect"

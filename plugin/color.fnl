@@ -2,7 +2,7 @@
 ;; as background like #RRGGBB does, K on one shows a swatch and K again
 ;; opens ccc's picker, which writes the color back in the same notation
 ;;
-;;   vec3(1.0, 0.5, 0.0)   vec4(0.2, 0.4, 0.6, 1.0)   rgb(255 128 0)   0xff8000
+;;     vec3(1.0, 0.5, 0.0)   vec4(0.2, 0.4, 0.6, 1.0)   rgb(255 128 0)   0xff8000
 
 (local ccc (require :ccc))
 (local khover (require :khover))

@@ -364,7 +364,7 @@ package.preload["fnl.options"] = package.preload["fnl.options"] or function(...)
   for _, plugin in ipairs({"netrwPlugin", "netrw", "gzip", "nvim_zip_plugin", "tar", "tarPlugin", "spellfile_plugin", "matchit"}) do
     vim.g[("loaded_" .. plugin)] = 1
   end
-  for k, v in pairs({inccommand = "split", exrc = true, breakindent = true, number = true, relativenumber = true, termguicolors = true, cursorline = true, signcolumn = "yes", colorcolumn = "80", list = true, listchars = "tab:\226\134\146 ,lead:\194\183,trail:\194\183,nbsp:\226\144\163", pumblend = 20, winblend = 20, showmatch = true, scrolloff = 8, sidescrolloff = 8, laststatus = 3, expandtab = true, shiftwidth = 4, tabstop = 4, softtabstop = 4, smartindent = true, autoindent = true, smarttab = true, wrap = true, linebreak = true, formatlistpat = "^\\s*\\([-+*]\\|(\\?\\(\\d\\+\\|\\a\\)[.)]\\)\\s\\+", formatoptions = "jcroqlnt", conceallevel = 1, virtualedit = "block", completeopt = "menu,menuone,noselect", hlsearch = true, incsearch = true, ignorecase = true, smartcase = true, gdefault = true, undofile = true, hidden = true, confirm = true, autoread = true, fileencoding = "utf-8", mouse = "a", updatetime = 100, timeoutlen = 500, ttimeoutlen = 10, history = 1000, cmdheight = 1, splitbelow = true, splitright = true, guifont = "FantasqueSansM Nerd Font:h14", guicursor = "n-v-c:block,i-ci-ve:ver25,r-cr:hor20,o:hor50,a:blinkwait700-blinkoff400-blinkon250-Cursor/lCursor,sm:block-blinkwait175-blinkoff150-blinkon175", visualbell = true, title = true, shortmess = "filnxtToOFIc", spell = true, spelllang = "en_us", synmaxcol = 240, redrawtime = 1000, wildignore = table.concat({"*.pyc", "*_build/*", "**/coverage/*", "**/Debug/*", "**/build/*", "**/node_modules/*", "**/.git/*", "*.aux", "*.bbl", "*.bcf", "*.blg", "*.fdb_latexmk", "*.fls", "*.run.xml", "*.synctex.gz", "*.toc", "*.DS_Store", "*.class", "*.out"}, ","), wildmode = "longest:full,full", wildmenu = true, backspace = "indent,eol,start", showcmd = true, ruler = true, backup = false, showmode = false, swapfile = false, writebackup = false}) do
+  for k, v in pairs({inccommand = "split", exrc = true, breakindent = true, number = true, relativenumber = true, termguicolors = true, cursorline = true, signcolumn = "yes", colorcolumn = "80", list = true, listchars = "tab:\226\134\146 ,lead:\194\183,trail:\194\183,nbsp:\226\144\163", pumblend = 20, winblend = 20, showmatch = true, scrolloff = 8, sidescrolloff = 8, laststatus = 3, expandtab = true, shiftwidth = 4, tabstop = 4, softtabstop = 4, smartindent = true, autoindent = true, smarttab = true, wrap = true, linebreak = true, formatlistpat = "^\\s*\\([-+*]\\|(\\?\\(\\d\\+[.)]\\|\\a)\\)\\)\\s\\+", formatoptions = "jcroqln", textwidth = 77, conceallevel = 1, virtualedit = "block", completeopt = "menu,menuone,noselect", hlsearch = true, incsearch = true, ignorecase = true, smartcase = true, gdefault = true, undofile = true, hidden = true, confirm = true, autoread = true, fileencoding = "utf-8", mouse = "a", updatetime = 100, timeoutlen = 500, ttimeoutlen = 10, history = 1000, cmdheight = 1, splitbelow = true, splitright = true, guifont = "FantasqueSansM Nerd Font:h14", guicursor = "n-v-c:block,i-ci-ve:ver25,r-cr:hor20,o:hor50,a:blinkwait700-blinkoff400-blinkon250-Cursor/lCursor,sm:block-blinkwait175-blinkoff150-blinkon175", visualbell = true, title = true, shortmess = "filnxtToOFIc", spell = true, spelllang = "en_us", synmaxcol = 240, redrawtime = 1000, wildignore = table.concat({"*.pyc", "*_build/*", "**/coverage/*", "**/Debug/*", "**/build/*", "**/node_modules/*", "**/.git/*", "*.aux", "*.bbl", "*.bcf", "*.blg", "*.fdb_latexmk", "*.fls", "*.run.xml", "*.synctex.gz", "*.toc", "*.DS_Store", "*.class", "*.out"}, ","), wildmode = "longest:full,full", wildmenu = true, backspace = "indent,eol,start", showcmd = true, ruler = true, backup = false, showmode = false, swapfile = false, writebackup = false}) do
     vim.o[k] = v
   end
   return nil
@@ -1543,12 +1543,13 @@ package.preload["fnl.lsp"] = package.preload["fnl.lsp"] or function(...)
   vim.lsp.config("racket_langserver", {cmd = {"racket-langserver"}})
   vim.filetype.add({extension = {scrbl = "racket"}})
   vim.g.no_racket_maps = true
-  local function hide_lsp_strings()
+  local function hide_lsp_overlays()
+    vim.api.nvim_set_hl(0, "@lsp.type.comment.zig", {})
     vim.api.nvim_set_hl(0, "@lsp.type.string.zig", {})
     return vim.api.nvim_set_hl(0, "@lsp.type.string.rust", {})
   end
-  hide_lsp_strings()
-  return vim.api.nvim_create_autocmd("ColorScheme", {callback = hide_lsp_strings})
+  hide_lsp_overlays()
+  return vim.api.nvim_create_autocmd("ColorScheme", {callback = hide_lsp_overlays})
 end
 require("fnl.lsp")
 package.preload["fnl.dap"] = package.preload["fnl.dap"] or function(...)

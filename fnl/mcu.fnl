@@ -1,9 +1,9 @@
 ;; cortex-m boards behind a gdb server, pyocd by default. nothing happens until
 ;; a project's .nvimrc.fnl calls Mcu.setup:
 ;;
-;;   (Mcu.setup {:root root :elf "blink/build/Debug/blink.elf"
-;;               :build "just build blink" :flash "just flash blink"
-;;               :serial "just serial" :actions [["Size" #(...)]]})
+;;     (Mcu.setup {:root root :elf "blink/build/Debug/blink.elf"
+;;                 :build "just build blink" :flash "just flash blink"
+;;                 :serial "just serial" :actions [["Size" #(...)]]})
 ;;
 ;; <leader>mm opens a menu of everything below plus the project's :actions,
 ;; <leader>mb builds, <leader>mr flashes, <leader>dm builds, loads and runs to

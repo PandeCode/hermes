@@ -38,5 +38,14 @@
             "// ```"
         ],
         "description": "d2 diagram, K shows it"
+    },
+    "header": {
+        "prefix": "header",
+        "body": [
+            "// ${1:what this file is for}",
+            "//",
+            "//     ${2:example();}$0"
+        ],
+        "description": "comment at the top of a file, with a code example"
     }
 }

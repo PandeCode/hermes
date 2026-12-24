@@ -2,7 +2,7 @@
 ;; _ and ' digit separators of zig and c++ and c's u/l suffixes are fine,
 ;; 0xRRGGBB also gets its color
 ;;
-;;   0xff   0b1010_0101   0o755   0x4002_0C8CUL
+;;     0xff   0b1010_0101   0o755   0x4002_0C8CUL
 
 (local ffi (require :ffi))
 (local khover (require :khover))

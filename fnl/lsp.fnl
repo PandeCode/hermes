@@ -216,11 +216,13 @@
 (set vim.g.no_racket_maps true)
 
 ;; zls and rust-analyzer mark strings at a higher priority than treesitter,
-;; which hides the language injected into a string tagged `// c`. treesitter
-;; colors strings already, so theirs go
-(fn hide-lsp-strings []
+;; which hides the language injected into a string tagged `// c`, and zls'
+;; comments hide the code in a //! header. treesitter colors both already, so
+;; theirs go
+(fn hide-lsp-overlays []
+  (vim.api.nvim_set_hl 0 "@lsp.type.comment.zig" {})
   (vim.api.nvim_set_hl 0 "@lsp.type.string.zig" {})
   (vim.api.nvim_set_hl 0 "@lsp.type.string.rust" {}))
 
-(hide-lsp-strings)
-(vim.api.nvim_create_autocmd :ColorScheme {:callback hide-lsp-strings})
+(hide-lsp-overlays)
+(vim.api.nvim_create_autocmd :ColorScheme {:callback hide-lsp-overlays})

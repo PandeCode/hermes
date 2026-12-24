@@ -2,9 +2,9 @@
 ;; raw blocks and comments they get their language's highlighting, and K on
 ;; one shows it rendered. the renderers come with hermes
 ;;
-;;   // ```wavedrom
-;;   // { signal: [{ name: "clk", wave: "p...." }] }
-;;   // ```
+;;     // ```wavedrom
+;;     // { signal: [{ name: "clk", wave: "p...." }] }
+;;     // ```
 
 (local khover (require :khover))
 
